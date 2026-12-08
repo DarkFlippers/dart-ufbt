@@ -346,11 +346,22 @@ class UfbtToolchainDeployer {
   /// zip's end record - one cut short, or no zip at all - for an empty one,
   /// so on Windows it ends here rather than in [_unpackZip]'s catch. Said,
   /// rather than answered with a bare false, for the same reason as that.
+  ///
+  /// The archive is deleted, so the next deploy downloads it again: it is of
+  /// no use either way, and a deploy reuses whatever archive it finds. Kept,
+  /// it failed every deploy after it the same way until it was deleted by
+  /// hand. Not after an unpack that failed, where the likelier cause is the
+  /// disk and the archive is fine.
   bool _unpackedNothing(File archiveFile, Directory distDir) {
     logger.error(
       'No toolchain at ${distDir.path} after unpacking ${archiveFile.path}: '
       'the archive is damaged, or holds something else',
     );
+    try {
+      archiveFile.deleteSync();
+    } catch (e) {
+      logger.warning('Could not remove ${archiveFile.path}: $e');
+    }
     return false;
   }
 

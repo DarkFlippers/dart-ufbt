@@ -37,7 +37,15 @@ Future<void> extractZip(
           // buffer, so the stream's own close writes them again, throws
           // again, and never reaches the handle.
           final handle = FileHandle(entryPath, mode: FileAccess.write);
-          final output = OutputFileStream.withFileHandle(handle);
+          // A buffer no bigger than the entry, rather than the stream's
+          // default megabyte for each of the toolchain's 18,000 files.
+          final output = OutputFileStream.withFileHandle(
+            handle,
+            bufferSize: entry.size.clamp(
+              1,
+              OutputFileStream.kDefaultBufferSize,
+            ),
+          );
           try {
             entry.writeContent(output);
           } finally {

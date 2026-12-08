@@ -168,6 +168,8 @@ void main() {
           contains('the archive is damaged, or holds something else'),
         ),
       ]);
+      // So the next deploy downloads it again, rather than failing on it.
+      expect(archive.existsSync(), isFalse);
     });
   });
 }
