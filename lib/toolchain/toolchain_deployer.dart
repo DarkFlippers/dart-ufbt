@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive_io.dart';
-
 import '../core/directory_swap.dart';
 import '../core/ufbt_paths.dart';
+import '../core/zip_extract.dart';
 import '../log/logger.dart';
 import '../net/file_fetcher.dart';
 
@@ -123,7 +122,7 @@ class UfbtToolchainDeployer {
     final distDir = Directory(
       UfbtPaths.join(paths.toolchainDir.path, distDirName),
     );
-    if (!distDir.existsSync()) return false;
+    if (!distDir.existsSync()) return _unpackedNothing(archiveFile, distDir);
     // Renamed onto the staging name before the swap, so that a run which dies
     // here leaves something recoverInterrupted sweeps. Left under its own
     // name, an unpacked tree of ~1GB is orphaned for good - and since the dist
@@ -199,7 +198,7 @@ class UfbtToolchainDeployer {
     if (!await _unpackZip(archiveFile)) return false;
 
     logger.raw('moving..', newline: false);
-    if (!distDir.existsSync()) return false;
+    if (!distDir.existsSync()) return _unpackedNothing(archiveFile, distDir);
     // Onto the staging name first, so an interrupted run leaves something
     // recoverInterrupted knows to sweep. It also brings the tree alongside the
     // toolchain before the swap, since the unpack lands it under the SDK
@@ -291,19 +290,35 @@ class UfbtToolchainDeployer {
       paths.toolchainDir.path,
     ]);
 
-    void count(Stream<List<int>> stream) {
-      stream
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((_) => task.advance());
-    }
+    // The last lines tar printed on stderr, which say why it failed - "No
+    // space left on device", "not in gzip format" - where the exit code says
+    // only that it did. The last ones rather than those starting "tar:":
+    // the decompressor's lines start with its own name, and bsdtar, which
+    // lists what it extracts on stderr, puts an entry's error on the end of
+    // that entry's line.
+    final lastSaid = <String>[];
 
-    count(process.stdout);
-    count(process.stderr);
+    Future<void> count(Stream<List<int>> stream, {bool keep = false}) => stream
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .forEach((line) {
+          if (keep) {
+            if (lastSaid.length == 3) lastSaid.removeAt(0);
+            lastSaid.add(line);
+          }
+          task.advance();
+        });
 
+    final done = Future.wait([
+      count(process.stdout),
+      count(process.stderr, keep: true),
+    ]);
     final exitCode = await process.exitCode;
+    await done;
     if (exitCode != 0) {
-      task.fail(message: 'tar exited with $exitCode');
+      final why = ['tar exited with $exitCode', ...lastSaid].join('; ');
+      task.fail(message: why);
+      logger.error('Failed to unpack ${archiveFile.path}: $why');
       return false;
     }
     task.finish();
@@ -311,15 +326,29 @@ class UfbtToolchainDeployer {
   }
 
   Future<bool> _unpackZip(File archiveFile) async {
-    final task = logger.progress('');
     try {
-      await extractFileToDisk(archiveFile.path, _archiveDir.path);
+      await extractZip(archiveFile, _archiveDir, logger);
     } catch (e) {
-      task.fail(message: '$e');
+      // Logged as well as failed: a progress task's message reaches no
+      // log, so this was the reason nobody saw - a Windows extract that ran
+      // out of disk read only as a toolchain that did not deploy.
+      logger.error('Failed to unpack ${archiveFile.path}: $e');
       return false;
     }
-    task.finish();
     return true;
+  }
+
+  /// For an archive that unpacked without the folder its name promises. Not
+  /// only one that holds something else: the zip reader takes a file that
+  /// is no zip at all for an empty one, so on Windows a damaged download ends
+  /// here rather than in [_unpackZip]'s catch. Said, rather than answered
+  /// with a bare false, for the same reason as that.
+  bool _unpackedNothing(File archiveFile, Directory distDir) {
+    logger.error(
+      'No toolchain at ${distDir.path} after unpacking ${archiveFile.path}: '
+      'the archive is damaged, or holds something else',
+    );
+    return false;
   }
 
   void _cleanup() {
