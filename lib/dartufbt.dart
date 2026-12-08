@@ -20,6 +20,7 @@ export 'build/app_manifest.dart';
 export 'build/elf_manifest.dart';
 export 'build/fam_parser.dart';
 export 'build/fap_builder.dart';
+export 'build/tool_runner.dart';
 export 'build/file_assets.dart';
 export 'build/heatshrink.dart';
 export 'build/icon.dart';

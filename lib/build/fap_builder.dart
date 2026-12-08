@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
-import '../core/command_line.dart';
 import '../core/ufbt_paths.dart';
 import '../log/logger.dart';
 import 'api_symbols.dart';
@@ -15,34 +14,7 @@ import 'icon.dart';
 import 'icon_assets.dart';
 import 'sdk_opts.dart';
 import 'source_glob.dart';
-
-class FapBuildException implements Exception {
-  const FapBuildException(this.message, {this.diagnostics});
-
-  final String message;
-
-  /// What ran, for whoever reads the report: the working directory and the
-  /// command line. Kept out of [toString] because that is the line the UI
-  /// shows and a compile carries kilobytes of argv; [reported] is the form
-  /// for a log, and the only place the evidence survives - the build output
-  /// goes to the console through `raw`, which carries no level and so reaches
-  /// no sink that keeps anything.
-  final String? diagnostics;
-
-  /// The message with its [diagnostics] under it, for a log rather than a UI.
-  String get reported =>
-      diagnostics == null ? message : '$message\n$diagnostics';
-
-  @override
-  String toString() => message;
-}
-
-/// Nothing could be compiled because the SDK or the toolchain is missing, as
-/// opposed to an app that fails to build: the caller may run the same build
-/// somewhere else.
-class FapEnvironmentException extends FapBuildException {
-  const FapEnvironmentException(super.message);
-}
+import 'tool_runner.dart';
 
 class FapBuildResult {
   const FapBuildResult({
@@ -52,6 +24,7 @@ class FapBuildResult {
     this.debugElf,
     this.unresolvedSymbols = const [],
     this.error,
+    this.failure,
     this.distPath,
   });
 
@@ -61,6 +34,13 @@ class FapBuildResult {
   final File? debugElf;
   final List<String> unresolvedSymbols;
   final String? error;
+
+  /// What [error] was read from, with the tool's output and what ran: a
+  /// caller that shows a failure needs more than its one line. Null on
+  /// success; without output or diagnostics when this library refused the
+  /// app itself rather than a tool failing, as on a target it does not
+  /// support or the strict import check.
+  final FapBuildException? failure;
 
   /// Where the artifact belongs on the SD card, relative to its root, the way
   /// fbt lays out `dist_entries`. Null for plugins embedded into their app.
@@ -144,7 +124,9 @@ class FapBuilder {
         rethrow;
       } on FapBuildException catch (e) {
         logger.error(e.reported);
-        results.add(FapBuildResult(success: false, app: app, error: '$e'));
+        results.add(
+          FapBuildResult(success: false, app: app, error: '$e', failure: e),
+        );
         break;
       }
     }
@@ -173,7 +155,9 @@ class FapBuilder {
         rethrow;
       } on FapBuildException catch (e) {
         logger.error(e.reported);
-        results.add(FapBuildResult(success: false, app: item, error: '$e'));
+        results.add(
+          FapBuildResult(success: false, app: item, error: '$e', failure: e),
+        );
         break;
       }
     }
@@ -552,47 +536,13 @@ class FapBuilder {
     return dir.existsSync() ? dir.path : null;
   }
 
-  /// Runs [executable] and answers its stdout, throwing [FapBuildException]
-  /// when it exits non-zero.
-  Future<String> _run(String executable, List<String> arguments) async {
-    final command = quotedCommandLine(executable, arguments);
-    if (logger.verbose) logger.raw(command);
-    final cwd = _scriptRoot;
-    final result = await Process.run(
-      executable,
-      arguments,
-      workingDirectory: cwd,
-    );
-    final out = result.stdout as String;
-    if (result.exitCode == 0) {
-      _echo((result.stderr as String).trim());
-      return out;
-    }
-
-    final output = [
-      out.trim(),
-      (result.stderr as String).trim(),
-    ].where((text) => text.isNotEmpty).join('\n');
-    _echo(output);
-    throw FapBuildException(
-      '${executable.split(Platform.pathSeparator).last} failed with exit code '
-      '${result.exitCode}',
-      diagnostics: [
-        // Worth saying, because it is the one failure the output cannot
-        // explain: a compiler rejecting source always writes a diagnostic, so
-        // silence points at the toolchain rather than at the app.
-        if (output.isEmpty) 'it wrote nothing to stdout or stderr',
-        'ran in: ${cwd ?? Directory.current.path}',
-        command,
-      ].join('\n'),
-    );
-  }
-
-  void _echo(String text) {
-    for (final line in const LineSplitter().convert(text)) {
-      logger.raw(line);
-    }
-  }
+  /// Runs [executable] from the script directory - see [runTool].
+  Future<String> _run(String executable, List<String> arguments) => runTool(
+    executable,
+    arguments,
+    logger: logger,
+    workingDirectory: _scriptRoot,
+  );
 
   static bool _isCpp(String path) =>
       path.endsWith('.cpp') || path.endsWith('.cc') || path.endsWith('.cxx');
