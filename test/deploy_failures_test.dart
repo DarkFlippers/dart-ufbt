@@ -74,9 +74,10 @@ void main() {
     }
 
     test('deploys over a folder that has no state file', () async {
-      // What a Windows toolchain installed first leaves behind: it downloads
-      // and unpacks inside the SDK's folder, and moves only the toolchain
-      // out of it.
+      // What a Windows toolchain deploy leaves behind: it downloads and
+      // unpacks inside the SDK's folder and moves the toolchain out, so the
+      // folder outlives it - empty after a success, still holding the
+      // archive after a failure.
       paths.currentSdkDir.createSync(recursive: true);
       final leftover = File('${paths.currentSdkDir.path}${sep}leftover.zip')
         ..writeAsStringSync('from the toolchain');
@@ -128,7 +129,7 @@ void main() {
     test('says why its archive did not unpack', () async {
       // A file the unpack cannot write, since a folder holds its place: a
       // failure on the writing side, like a full disk, on every platform.
-      // Not an empty folder, which GNU tar removes and writes over.
+      // Not an empty folder, which tar removes and writes over.
       final archive = archiveInPlace()
         ..writeAsBytesSync(archiveOf({'blocked': 'a file'}));
       File('${archive.parent.path}${sep}blocked${sep}inside')

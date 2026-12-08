@@ -182,7 +182,10 @@ class UfbtToolchainDeployer {
 
     if (!archiveFile.existsSync()) {
       logger.raw('Downloading Windows toolchain..', newline: false);
-      if (!await _download(info)) return false;
+      // Under a .part name, as elsewhere: an app closed during the download
+      // left a cut-off zip under the archive's own name, which every deploy
+      // after that took as downloaded and failed to unpack.
+      if (!await _download(info, usePartFile: true)) return false;
       logger.raw('done!');
     }
 
@@ -339,10 +342,10 @@ class UfbtToolchainDeployer {
   }
 
   /// For an archive that unpacked without the folder its name promises. Not
-  /// only one that holds something else: the zip reader takes a file that
-  /// is no zip at all for an empty one, so on Windows a damaged download ends
-  /// here rather than in [_unpackZip]'s catch. Said, rather than answered
-  /// with a bare false, for the same reason as that.
+  /// only one that holds something else: the zip reader takes a file with no
+  /// zip's end record - one cut short, or no zip at all - for an empty one,
+  /// so on Windows it ends here rather than in [_unpackZip]'s catch. Said,
+  /// rather than answered with a bare false, for the same reason as that.
   bool _unpackedNothing(File archiveFile, Directory distDir) {
     logger.error(
       'No toolchain at ${distDir.path} after unpacking ${archiveFile.path}: '

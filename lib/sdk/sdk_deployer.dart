@@ -93,8 +93,8 @@ class UfbtSdkDeployer {
         // file holds no SDK this knows of. On Windows the toolchain is
         // downloaded and unpacked inside it, so installing the toolchain
         // first leaves it behind, and throwing here failed every SDK deploy
-        // after that until the folder was deleted by hand. The swap below
-        // replaces the folder whole.
+        // that was not forced, until the folder was deleted by hand. The swap
+        // below replaces the folder whole.
         logger.info('No SDK state in ${sdkTargetDir.path}, deploying over it');
       } else if (UfbtSdkLoader.alwaysUpdateVersions.contains(state.version)) {
         logger.info('Cannot determine current SDK version, updating');
@@ -129,8 +129,8 @@ class UfbtSdkDeployer {
     // Into the staging tree, because the state file lives inside the SDK
     // directory. Writing it there means the swap commits the SDK and the
     // state that describes it in one move - where before, dying between the
-    // extract and the write left an SDK whose missing state file deploy()
-    // then threw on.
+    // extract and the write left an SDK with no state file, which deploy()
+    // used to throw on and now deploys over again.
     state.write(File(UfbtPaths.join(incoming.path, UfbtPaths.stateFileName)));
     await DirectorySwap.swapIn(
       sdkTargetDir,

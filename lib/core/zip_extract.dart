@@ -7,10 +7,11 @@ import '../log/logger.dart';
 /// Unpacks the zip at [archiveFile] into [targetDir], a progress step per
 /// entry, and throws whatever stopped it.
 ///
-/// Rather than `extractFileToDisk`, which the toolchain used: in archive 4.x
-/// it swallows a failed write - a full disk unpacks "successfully" into
-/// truncated files - and on any other failure leaves the archive open, which
-/// on Windows keeps it from being deleted until the process exits. Here the
+/// Rather than `extractFileToDisk`, which the toolchain used: before archive
+/// 4.5 it swallows whatever writing an entry throws - a corrupt entry unpacks
+/// "successfully" as an empty file - and on any failure leaves the archive
+/// open, which on Windows keeps it from being deleted until the process
+/// exits. This package's `^4.0.0` still admits those versions. Here the
 /// archive is closed however this ends, and so is each file written.
 ///
 /// Yields between entries: this runs on the isolate drawing the progress it
@@ -31,11 +32,20 @@ Future<void> extractZip(
       final entryPath = _safeEntryPath(targetDir, entry.name);
       if (entryPath != null) {
         if (entry.isFile) {
-          final output = OutputFileStream(entryPath);
+          // The handle closed here too, not only through the stream: a write
+          // that failed - a full disk - leaves its bytes in the stream's
+          // buffer, so the stream's own close writes them again, throws
+          // again, and never reaches the handle.
+          final handle = FileHandle(entryPath, mode: FileAccess.write);
+          final output = OutputFileStream.withFileHandle(handle);
           try {
             entry.writeContent(output);
           } finally {
-            await output.close();
+            try {
+              await output.close();
+            } finally {
+              await handle.close();
+            }
           }
         } else {
           Directory(entryPath).createSync(recursive: true);
@@ -53,8 +63,8 @@ Future<void> extractZip(
   }
 }
 
-/// Where [name] goes under [targetDir], or null for an entry that would land
-/// outside it.
+/// Where [name] goes under [targetDir], or null for an entry with a `.` or
+/// `..` part, or no name - skipped rather than unpacked.
 String? _safeEntryPath(Directory targetDir, String name) {
   final parts = name.split(RegExp(r'[/\\]'));
   if (parts.any((part) => part == '..' || part == '.')) return null;
