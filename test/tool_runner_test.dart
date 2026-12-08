@@ -64,7 +64,7 @@ void main() {
       await expectLater(
         failure,
         throwsA(
-          isA<FapEnvironmentException>()
+          isA<FapToolchainException>()
               .having((e) => e.message, 'message', endsWith('exit code 3'))
               .having((e) => e.output, 'output', isNull)
               .having(
@@ -111,11 +111,9 @@ void main() {
       );
 
       expect(env['Path'], r'C:\tc\bin;C:\Windows');
-      expect(
-        env.keys.where((name) => name.toUpperCase() == 'PATH'),
-        ['Path'],
-        reason: 'a second PATH beside Path leaves the child to pick one',
-      );
+      expect(env.keys.where((name) => name.toUpperCase() == 'PATH'), [
+        'Path',
+      ], reason: 'a second PATH beside Path leaves the child to pick one');
       expect(env['SystemRoot'], r'C:\Windows');
     });
 
@@ -131,10 +129,9 @@ void main() {
     });
 
     test('makes a PATH when there is none', () {
-      expect(
-        toolEnvironment({}, '/tc/bin', windows: false),
-        {'PATH': '/tc/bin'},
-      );
+      expect(toolEnvironment({}, '/tc/bin', windows: false), {
+        'PATH': '/tc/bin',
+      });
     });
 
     test('leaves the map it was given alone', () {

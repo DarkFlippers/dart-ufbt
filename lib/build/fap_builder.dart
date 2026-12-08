@@ -117,7 +117,11 @@ class FapBuilder {
     for (final app in ordered) {
       try {
         results.add(await _buildApp(app, out, apps));
-      } on FapEnvironmentException {
+      } on FapEnvironmentException catch (e) {
+        // Thrown on rather than returned, so the caller can build somewhere
+        // else - and logged first, because the caller's own line is likely
+        // to be the one-line toString, and what ran is in [reported] only.
+        logger.error(e.reported);
         rethrow;
       } on FapBuildException catch (e) {
         logger.error(e.reported);
@@ -148,7 +152,11 @@ class FapBuilder {
     for (final item in [...embedded, app]) {
       try {
         results.add(await _buildApp(item, out, apps));
-      } on FapEnvironmentException {
+      } on FapEnvironmentException catch (e) {
+        // Thrown on rather than returned, so the caller can build somewhere
+        // else - and logged first, because the caller's own line is likely
+        // to be the one-line toString, and what ran is in [reported] only.
+        logger.error(e.reported);
         rethrow;
       } on FapBuildException catch (e) {
         logger.error(e.reported);

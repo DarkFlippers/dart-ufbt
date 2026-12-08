@@ -39,9 +39,19 @@ class FapEnvironmentException extends FapBuildException {
   const FapEnvironmentException(super.message, {super.diagnostics});
 }
 
+/// A toolchain binary ran and exited non-zero without printing anything.
+///
+/// The one environment failure that is not something missing: the SDK and the
+/// toolchain are both where they should be, and the toolchain still does not
+/// work. A caller that tells "not installed" apart from "installed and broken"
+/// reads this type.
+class FapToolchainException extends FapEnvironmentException {
+  const FapToolchainException(super.message, {super.diagnostics});
+}
+
 /// Runs a toolchain binary and answers its stdout, throwing when it exits
 /// non-zero: [FapBuildException] with what it printed, or
-/// [FapEnvironmentException] when it printed nothing at all.
+/// [FapToolchainException] when it printed nothing at all.
 ///
 /// The second is the toolchain failing rather than the app. A compiler that
 /// rejects source always says why, so a tool that exits non-zero in silence
@@ -52,7 +62,6 @@ Future<String> runTool(
   List<String> arguments, {
   required UfbtLogger logger,
   String? workingDirectory,
-  Map<String, String>? baseEnvironment,
 }) async {
   final command = quotedCommandLine(executable, arguments);
   if (logger.verbose) logger.raw(command);
@@ -61,7 +70,7 @@ Future<String> runTool(
     arguments,
     workingDirectory: workingDirectory,
     environment: toolEnvironment(
-      baseEnvironment ?? Platform.environment,
+      Platform.environment,
       File(executable).parent.path,
     ),
     includeParentEnvironment: false,
@@ -83,7 +92,7 @@ Future<String> runTool(
       '${describeExitCode(result.exitCode)}';
   final where = 'ran in: ${workingDirectory ?? Directory.current.path}';
   if (output.isEmpty) {
-    throw FapEnvironmentException(
+    throw FapToolchainException(
       message,
       diagnostics: [
         'it wrote nothing to stdout or stderr',
