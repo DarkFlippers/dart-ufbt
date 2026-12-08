@@ -11,9 +11,11 @@ class FapBuildException implements Exception {
 
   /// What ran or was to run, for whoever reads the report: the working
   /// directory and the command line, under a line saying the tool printed
-  /// nothing when it did not. Null when this library refused the app before
-  /// invoking a tool. Kept out of [toString] because a compile carries
-  /// kilobytes of argv; [reported] is the form for a log.
+  /// nothing when it did not. Null when no tool's failure produced it: this
+  /// library refused the app - an unsupported target, the strict import
+  /// check - or found the SDK or a toolchain binary missing. Kept out of
+  /// [toString] because a compile carries kilobytes of argv; [reported] is
+  /// the form for a log.
   final String? diagnostics;
 
   /// What the tool printed before it failed, all of its stdout and then all of
