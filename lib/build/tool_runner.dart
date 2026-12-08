@@ -38,21 +38,21 @@ class FapEnvironmentException extends FapBuildException {
   const FapEnvironmentException(super.message, {super.diagnostics});
 }
 
-/// A toolchain binary ran and exited non-zero without printing anything.
+/// A toolchain binary that is there and did not work, without saying why: it
+/// would not start, or it ran and exited non-zero printing nothing.
 ///
 /// The other environment failures this library throws are an SDK or a binary
-/// that is not there. This one is a toolchain that is there and still failed,
-/// in a way nothing on the screen explains. It is not every broken toolchain:
-/// one that fails and says so - gcc's "cannot execute 'cc1'" - comes back as
-/// a plain [FapBuildException] with its [output].
+/// that is not there. It is not every broken toolchain: one that fails and
+/// says so - gcc's "cannot execute 'cc1'" - comes back as a plain
+/// [FapBuildException] with its [output].
 class FapToolchainException extends FapEnvironmentException {
   const FapToolchainException(super.message, {super.diagnostics});
 }
 
 /// Runs a toolchain binary and answers its stdout, throwing when it exits
 /// non-zero: [FapBuildException] with what it printed, or
-/// [FapToolchainException] when it printed nothing at all. One that cannot be
-/// started at all is the [ProcessException] `Process.run` throws.
+/// [FapToolchainException] when it printed nothing at all - or could not be
+/// started, built for another machine or blocked.
 ///
 /// [executable] has to live in the toolchain's `bin`: that directory is the
 /// one put first on PATH, see [toolEnvironment].
@@ -68,17 +68,29 @@ Future<String> runTool(
   String? workingDirectory,
 }) async {
   final command = quotedCommandLine(executable, arguments);
+  final name = executable.split(Platform.pathSeparator).last;
+  final where = 'ran in: ${workingDirectory ?? Directory.current.path}';
   if (logger.verbose) logger.raw(command);
-  final result = await Process.run(
-    executable,
-    arguments,
-    workingDirectory: workingDirectory,
-    environment: toolEnvironment(
-      Platform.environment,
-      File(executable).parent.path,
-    ),
-    includeParentEnvironment: false,
-  );
+  final ProcessResult result;
+  try {
+    result = await Process.run(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      environment: toolEnvironment(
+        Platform.environment,
+        File(executable).parent.path,
+      ),
+      includeParentEnvironment: false,
+    );
+  } on ProcessException catch (e) {
+    // Its toString ends in the whole command line, kilobytes of it for a
+    // compile: the line says what went wrong, [diagnostics] what ran.
+    throw FapToolchainException(
+      '$name could not start: ${e.message.trim()} (error ${e.errorCode})',
+      diagnostics: [where, command].join('\n'),
+    );
+  }
   final out = result.stdout as String;
   if (result.exitCode == 0) {
     _echo(logger, (result.stderr as String).trim());
@@ -92,9 +104,7 @@ Future<String> runTool(
   _echo(logger, output);
 
   final message =
-      '${executable.split(Platform.pathSeparator).last} failed with exit code '
-      '${describeExitCode(result.exitCode)}';
-  final where = 'ran in: ${workingDirectory ?? Directory.current.path}';
+      '$name failed with exit code ${describeExitCode(result.exitCode)}';
   if (output.isEmpty) {
     throw FapToolchainException(
       message,

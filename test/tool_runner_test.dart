@@ -105,6 +105,33 @@ void main() {
       );
     });
 
+    test('to start is this computer too, in a line without its argv', () async {
+      // Built for another machine, or blocked: the file is there, and the OS
+      // will not run it. Not executable on POSIX, not a program on Windows.
+      final notATool = File('${temp.path}${Platform.pathSeparator}nope.exe')
+        ..writeAsStringSync('not a program');
+
+      await expectLater(
+        runTool(notATool.path, ['--a-long-argument'], logger: UfbtLogger()),
+        throwsA(
+          isA<FapToolchainException>()
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  startsWith('nope.exe could not start: '),
+                  isNot(contains('--a-long-argument')),
+                ),
+              )
+              .having(
+                (e) => e.diagnostics,
+                'diagnostics',
+                contains('--a-long-argument'),
+              ),
+        ),
+      );
+    });
+
     test('saying why is the app, and keeps what it said', () async {
       final failure = run('talk');
 
