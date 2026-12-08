@@ -130,7 +130,10 @@ void main() {
               .having(
                 (e) => e.diagnostics,
                 'diagnostics',
-                contains('--a-long-argument'),
+                allOf(
+                  contains('--a-long-argument'),
+                  contains('would have run in: '),
+                ),
               ),
         ),
       );

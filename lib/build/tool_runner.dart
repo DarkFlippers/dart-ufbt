@@ -9,10 +9,11 @@ class FapBuildException implements Exception {
 
   final String message;
 
-  /// What ran, for whoever reads the report: the working directory and the
-  /// command line, under a line saying the tool printed nothing when it did
-  /// not. Null when no tool ran. Kept out of [toString] because a compile
-  /// carries kilobytes of argv; [reported] is the form for a log.
+  /// What ran or was to run, for whoever reads the report: the working
+  /// directory and the command line, under a line saying the tool printed
+  /// nothing when it did not. Null when this library refused the app before
+  /// invoking a tool. Kept out of [toString] because a compile carries
+  /// kilobytes of argv; [reported] is the form for a log.
   final String? diagnostics;
 
   /// What the tool printed before it failed, all of its stdout and then all of
@@ -74,7 +75,8 @@ Future<String> runTool(
   final name = executable.split(Platform.pathSeparator).last;
   // Only on a failure: reading the current directory can throw itself, on a
   // POSIX one that was deleted, and must not fail a build that would work.
-  String where() => 'ran in: ${workingDirectory ?? Directory.current.path}';
+  String where([String verb = 'ran']) =>
+      '$verb in: ${workingDirectory ?? Directory.current.path}';
   if (logger.verbose) logger.raw(command);
   final ProcessResult result;
   try {
@@ -95,7 +97,7 @@ Future<String> runTool(
     // compile: the line says what went wrong, [diagnostics] what ran.
     throw FapToolchainException(
       '$name could not start: ${e.message.trim()} (error ${e.errorCode})',
-      diagnostics: [where(), command].join('\n'),
+      diagnostics: [where('would have run'), command].join('\n'),
     );
   }
   final out = result.stdout as String;
