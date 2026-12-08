@@ -11,13 +11,12 @@ class FapBuildException implements Exception {
 
   /// What ran, for whoever reads the report: the working directory and the
   /// command line. Kept out of [toString] because a compile carries kilobytes
-  /// of argv; [reported] is the form for a log, and the only place the
-  /// evidence survives - the build output goes to the console through `raw`,
-  /// which carries no level and so reaches no sink that keeps anything.
+  /// of argv; [reported] is the form for a log.
   final String? diagnostics;
 
-  /// What the tool printed before it failed, stdout and then stderr: for a
-  /// compiler, the errors that say why. Null when it printed nothing.
+  /// What the tool printed before it failed, all of its stdout and then all of
+  /// its stderr: for a compiler, the errors that say why. Null when it printed
+  /// nothing, or when no tool ran.
   ///
   /// Not part of [reported]. It quotes the source being compiled, and a log
   /// leaves the machine - a caller shows it to the person who asked for the
@@ -32,31 +31,36 @@ class FapBuildException implements Exception {
   String toString() => message;
 }
 
-/// Nothing could be compiled because this computer's SDK or toolchain cannot
-/// do it, as opposed to an app that fails to build: the caller may run the
-/// same build somewhere else.
+/// The build could not be finished because this computer's SDK or toolchain
+/// cannot do it, as opposed to an app that fails to build: the caller may run
+/// the same build somewhere else.
 class FapEnvironmentException extends FapBuildException {
   const FapEnvironmentException(super.message, {super.diagnostics});
 }
 
 /// A toolchain binary ran and exited non-zero without printing anything.
 ///
-/// The one environment failure that is not something missing: the SDK and the
-/// toolchain are both where they should be, and the toolchain still does not
-/// work. A caller that tells "not installed" apart from "installed and broken"
-/// reads this type.
+/// The other environment failures this library throws are an SDK or a binary
+/// that is not there. This one is a toolchain that is there and still failed,
+/// in a way nothing on the screen explains. It is not every broken toolchain:
+/// one that fails and says so - gcc's "cannot execute 'cc1'" - comes back as
+/// a plain [FapBuildException] with its [output].
 class FapToolchainException extends FapEnvironmentException {
   const FapToolchainException(super.message, {super.diagnostics});
 }
 
 /// Runs a toolchain binary and answers its stdout, throwing when it exits
 /// non-zero: [FapBuildException] with what it printed, or
-/// [FapToolchainException] when it printed nothing at all.
+/// [FapToolchainException] when it printed nothing at all. One that cannot be
+/// started at all is the [ProcessException] `Process.run` throws.
 ///
-/// The second is the toolchain failing rather than the app. A compiler that
-/// rejects source always says why, so a tool that exits non-zero in silence
-/// did not get as far as reading it - on Windows that is how `gcc` reports a
-/// `cc1` that could not start, see [toolEnvironment].
+/// [executable] has to live in the toolchain's `bin`: that directory is the
+/// one put first on PATH, see [toolEnvironment].
+///
+/// A silent failure is the toolchain failing rather than the app. A compiler
+/// that rejects source always says why, so a tool that exits non-zero in
+/// silence did not get as far as reading it - on Windows that is how `gcc`
+/// reports a `cc1` that could not start.
 Future<String> runTool(
   String executable,
   List<String> arguments, {
@@ -113,15 +117,17 @@ Future<String> runTool(
 ///
 /// Not a nicety on Windows. `cc1.exe` sits in `libexec/gcc/arm-none-eabi/<v>/`
 /// and imports `libwinpthread-1.dll`, which the toolchain ships only in
-/// `bin/`. Windows looks for a DLL beside the executable that loads it and
-/// then on PATH, so `gcc.exe` starts and the compiler it spawns does not - and
-/// the driver reports a child that failed as exit code 1, having printed
-/// nothing. A shell that happens to carry another copy of the DLL on its PATH
-/// (MSYS2, Git Bash) hides all of it.
+/// `bin/`. Windows looks for a DLL in the loading executable's own folder,
+/// the system folders and the current one, then on PATH - and of those only
+/// PATH can reach `bin/`. So `gcc.exe` starts and the compiler it spawns does
+/// not, and the driver reports a child that failed as exit code 1, having
+/// printed nothing. A PATH that happens to carry another copy of the DLL
+/// (MSYS2's, Git Bash's) hides all of it.
 ///
 /// The key keeps the case [base] spells it in: Windows reads names
 /// case-insensitively, so adding `PATH` beside an existing `Path` would hand
-/// the child two variables and leave which one wins to the C runtime.
+/// the child two of them. `Platform.environment` spells every name in capitals
+/// there, so this matters for a map from anywhere else.
 Map<String, String> toolEnvironment(
   Map<String, String> base,
   String toolchainBin, {

@@ -36,7 +36,9 @@ class FapBuildResult {
   final String? error;
 
   /// What [error] was read from, with the tool's output and what ran: a
-  /// caller that shows a failure needs more than its one line.
+  /// caller that shows a failure needs more than its one line. Null on
+  /// success; without output or diagnostics when the build stopped before
+  /// any tool ran, as on a manifest it refused.
   final FapBuildException? failure;
 
   /// Where the artifact belongs on the SD card, relative to its root, the way

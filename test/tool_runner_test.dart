@@ -12,6 +12,8 @@ void main(List<String> args) {
   switch (args.first) {
     case 'path':
       stdout.write(Platform.environment['PATH']);
+    case 'cwd':
+      stdout.write(Directory.current.path);
     case 'silent':
       exitCode = int.parse(args[1]);
     case 'talk':
@@ -35,14 +37,24 @@ void main() {
 
   tearDownAll(() => temp.deleteSync(recursive: true));
 
-  Future<String> run(String mode, [List<String> extra = const []]) =>
-      runTool(dart, [script, mode, ...extra], logger: UfbtLogger());
+  Future<String> run(
+    String mode, [
+    List<String> extra = const [],
+    String? workingDirectory,
+  ]) => runTool(
+    dart,
+    [script, mode, ...extra],
+    logger: UfbtLogger(),
+    workingDirectory: workingDirectory,
+  );
 
   group('a tool runs', () {
     // The whole reason for the environment: on Windows the compiler gcc
     // spawns loads a DLL that only the toolchain's bin holds. Compared whole
-    // rather than with startsWith, because CI puts the Dart SDK's bin - this
-    // test's stand-in for the toolchain's - first on PATH already.
+    // rather than with startsWith: the inherited PATH has to survive behind
+    // it unchanged, and the Dart SDK's bin - this test's stand-in for the
+    // toolchain's - is on CI's PATH already, so a prefix check could pass
+    // with nothing prepended.
     test('with the directory it lives in first on PATH', () async {
       final key = Platform.environment.keys.firstWhere(
         (name) => name.toUpperCase() == 'PATH',
@@ -54,23 +66,40 @@ void main() {
         '$toolchainBin${Platform.isWindows ? ';' : ':'}$inherited',
       );
     });
+
+    test('in the directory it is given', () async {
+      final printed = await run('cwd', const [], temp.path);
+
+      expect(
+        Directory(printed).resolveSymbolicLinksSync(),
+        temp.resolveSymbolicLinksSync(),
+      );
+    });
   });
 
   group('a tool that fails', () {
     test('without a word is this computer, not the app', () async {
-      // What gcc does when cc1 cannot start: exit 1, print nothing.
-      final failure = run('silent', ['3']);
+      // What gcc does when cc1 cannot start: exit non-zero, print nothing.
+      // gcc's code is 1; another one shows the message carries the real one.
+      final failure = run('silent', ['3'], temp.path);
 
       await expectLater(
         failure,
         throwsA(
           isA<FapToolchainException>()
-              .having((e) => e.message, 'message', endsWith('exit code 3'))
+              .having(
+                (e) => e.message,
+                'message',
+                '${File(dart).uri.pathSegments.last} failed with exit code 3',
+              )
               .having((e) => e.output, 'output', isNull)
               .having(
                 (e) => e.diagnostics,
                 'diagnostics',
-                contains('it wrote nothing to stdout or stderr'),
+                allOf(
+                  contains('it wrote nothing to stdout or stderr'),
+                  contains('ran in: ${temp.path}'),
+                ),
               ),
         ),
       );
