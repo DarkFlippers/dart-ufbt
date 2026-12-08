@@ -139,6 +139,8 @@ void main() {
 
       // Once: the progress task's own failure reaches no log.
       expect(errors(), [startsWith('Failed to unpack ${archive.path}: ')]);
+      // Kept: the archive is likelier fine than the disk it was unpacked to.
+      expect(archive.existsSync(), isTrue);
       if (!Platform.isWindows) {
         // What tar printed, after its exit code - not the code alone.
         expect(errors().single, matches(RegExp(r'tar exited with \d+; \S')));
