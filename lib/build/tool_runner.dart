@@ -1,0 +1,147 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../core/command_line.dart';
+import '../log/logger.dart';
+
+class FapBuildException implements Exception {
+  const FapBuildException(this.message, {this.diagnostics, this.output});
+
+  final String message;
+
+  /// What ran, for whoever reads the report: the working directory and the
+  /// command line. Kept out of [toString] because a compile carries kilobytes
+  /// of argv; [reported] is the form for a log, and the only place the
+  /// evidence survives - the build output goes to the console through `raw`,
+  /// which carries no level and so reaches no sink that keeps anything.
+  final String? diagnostics;
+
+  /// What the tool printed before it failed, stdout and then stderr: for a
+  /// compiler, the errors that say why. Null when it printed nothing.
+  ///
+  /// Not part of [reported]. It quotes the source being compiled, and a log
+  /// leaves the machine - a caller shows it to the person who asked for the
+  /// build, who can pass it on.
+  final String? output;
+
+  /// The message with its [diagnostics] under it, for a log rather than a UI.
+  String get reported =>
+      diagnostics == null ? message : '$message\n$diagnostics';
+
+  @override
+  String toString() => message;
+}
+
+/// Nothing could be compiled because this computer's SDK or toolchain cannot
+/// do it, as opposed to an app that fails to build: the caller may run the
+/// same build somewhere else.
+class FapEnvironmentException extends FapBuildException {
+  const FapEnvironmentException(super.message, {super.diagnostics});
+}
+
+/// Runs a toolchain binary and answers its stdout, throwing when it exits
+/// non-zero: [FapBuildException] with what it printed, or
+/// [FapEnvironmentException] when it printed nothing at all.
+///
+/// The second is the toolchain failing rather than the app. A compiler that
+/// rejects source always says why, so a tool that exits non-zero in silence
+/// did not get as far as reading it - on Windows that is how `gcc` reports a
+/// `cc1` that could not start, see [toolEnvironment].
+Future<String> runTool(
+  String executable,
+  List<String> arguments, {
+  required UfbtLogger logger,
+  String? workingDirectory,
+  Map<String, String>? baseEnvironment,
+}) async {
+  final command = quotedCommandLine(executable, arguments);
+  if (logger.verbose) logger.raw(command);
+  final result = await Process.run(
+    executable,
+    arguments,
+    workingDirectory: workingDirectory,
+    environment: toolEnvironment(
+      baseEnvironment ?? Platform.environment,
+      File(executable).parent.path,
+    ),
+    includeParentEnvironment: false,
+  );
+  final out = result.stdout as String;
+  if (result.exitCode == 0) {
+    _echo(logger, (result.stderr as String).trim());
+    return out;
+  }
+
+  final output = [
+    out.trim(),
+    (result.stderr as String).trim(),
+  ].where((text) => text.isNotEmpty).join('\n');
+  _echo(logger, output);
+
+  final message =
+      '${executable.split(Platform.pathSeparator).last} failed with exit code '
+      '${describeExitCode(result.exitCode)}';
+  final where = 'ran in: ${workingDirectory ?? Directory.current.path}';
+  if (output.isEmpty) {
+    throw FapEnvironmentException(
+      message,
+      diagnostics: [
+        'it wrote nothing to stdout or stderr',
+        where,
+        command,
+      ].join('\n'),
+    );
+  }
+  throw FapBuildException(
+    message,
+    diagnostics: [where, command].join('\n'),
+    output: output,
+  );
+}
+
+/// [base] with the toolchain's `bin` first on PATH, which is what fbtenv does
+/// before ufbt runs anything.
+///
+/// Not a nicety on Windows. `cc1.exe` sits in `libexec/gcc/arm-none-eabi/<v>/`
+/// and imports `libwinpthread-1.dll`, which the toolchain ships only in
+/// `bin/`. Windows looks for a DLL beside the executable that loads it and
+/// then on PATH, so `gcc.exe` starts and the compiler it spawns does not - and
+/// the driver reports a child that failed as exit code 1, having printed
+/// nothing. A shell that happens to carry another copy of the DLL on its PATH
+/// (MSYS2, Git Bash) hides all of it.
+///
+/// The key keeps the case [base] spells it in: Windows reads names
+/// case-insensitively, so adding `PATH` beside an existing `Path` would hand
+/// the child two variables and leave which one wins to the C runtime.
+Map<String, String> toolEnvironment(
+  Map<String, String> base,
+  String toolchainBin, {
+  bool? windows,
+}) {
+  final isWindows = windows ?? Platform.isWindows;
+  final key = base.keys.firstWhere(
+    (name) => isWindows ? name.toUpperCase() == 'PATH' : name == 'PATH',
+    orElse: () => 'PATH',
+  );
+  final current = base[key] ?? '';
+  final separator = isWindows ? ';' : ':';
+  return Map.of(
+    base,
+  )..[key] = current.isEmpty ? toolchainBin : '$toolchainBin$separator$current';
+}
+
+/// [code] as the platform documents it: Windows reports a process that
+/// crashed or could not load as an NTSTATUS, which `Process.run` hands back as
+/// a negative int - `-1073741515` is `0xC0000135`, and only the second can be
+/// looked up.
+String describeExitCode(int code, {bool? windows}) {
+  if (code >= 0 || !(windows ?? Platform.isWindows)) return '$code';
+  final hex = (code & 0xFFFFFFFF).toRadixString(16).toUpperCase();
+  return '0x${hex.padLeft(8, '0')}';
+}
+
+void _echo(UfbtLogger logger, String text) {
+  for (final line in const LineSplitter().convert(text)) {
+    logger.raw(line);
+  }
+}
