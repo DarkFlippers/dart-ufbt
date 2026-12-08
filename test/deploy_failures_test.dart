@@ -128,9 +128,11 @@ void main() {
     test('says why its archive did not unpack', () async {
       // A file the unpack cannot write, since a folder holds its place: a
       // failure on the writing side, like a full disk, on every platform.
+      // Not an empty folder, which GNU tar removes and writes over.
       final archive = archiveInPlace()
         ..writeAsBytesSync(archiveOf({'blocked': 'a file'}));
-      Directory('${archive.parent.path}${sep}blocked').createSync();
+      File('${archive.parent.path}${sep}blocked${sep}inside')
+          .createSync(recursive: true);
 
       expect(await deployer.deploy(), isFalse);
 
