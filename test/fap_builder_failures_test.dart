@@ -66,8 +66,8 @@ void main() {
   // An SDK with nothing in it but what the builder reads before it compiles,
   // and a gcc that fails: compiled from Dart, because the builder looks for
   // `arm-none-eabi-gcc.exe` on Windows and a script would not be one. It
-  // reads what to do from a `mode` file beside it - the environment it runs
-  // in is the builder's, not the test's.
+  // reads what to do from a `mode` file beside it: the builder passes it this
+  // process's environment, and a test has no way to add a variable to that.
   group('with a gcc that fails', () {
     late String fakeGcc;
 
@@ -153,21 +153,25 @@ void main() {
       );
     });
 
-    test('a gcc that says nothing is thrown on, with what ran in the log', () async {
-      deploy('silent');
+    test(
+      'a gcc that says nothing is thrown on, with what ran in the log',
+      () async {
+        deploy('silent');
 
-      await expectLater(
-        builder.buildAll(appDir: app),
-        throwsA(isA<FapToolchainException>()),
-      );
-      // The exception's own line is only "failed with exit code 1"; what ran
-      // reaches the log through [FapBuildException.reported] and nowhere else.
-      expect(errors.map((event) => event.message), [
-        allOf(
-          contains('it wrote nothing to stdout or stderr'),
-          contains('arm-none-eabi-gcc'),
-        ),
-      ]);
-    });
-  }, timeout: const Timeout(Duration(minutes: 3)));
+        await expectLater(
+          builder.buildAll(appDir: app),
+          throwsA(isA<FapToolchainException>()),
+        );
+        // The exception's own line is only "failed with exit code 1"; with a
+        // quiet logger, what ran reaches the log only as part of
+        // [FapBuildException.reported].
+        expect(errors.map((event) => event.message), [
+          allOf(
+            contains('it wrote nothing to stdout or stderr'),
+            contains('arm-none-eabi-gcc'),
+          ),
+        ]);
+      },
+    );
+  });
 }

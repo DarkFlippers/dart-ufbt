@@ -37,8 +37,9 @@ class FapBuildResult {
 
   /// What [error] was read from, with the tool's output and what ran: a
   /// caller that shows a failure needs more than its one line. Null on
-  /// success; without output or diagnostics when the build stopped before
-  /// any tool ran, as on a manifest it refused.
+  /// success; without output or diagnostics when this library refused the
+  /// app itself rather than a tool failing, as on a target it does not
+  /// support or the strict import check.
   final FapBuildException? failure;
 
   /// Where the artifact belongs on the SD card, relative to its root, the way
@@ -121,8 +122,10 @@ class FapBuilder {
         results.add(await _buildApp(app, out, apps));
       } on FapEnvironmentException catch (e) {
         // Thrown on rather than returned, so the caller can build somewhere
-        // else - and logged first, because the caller's own line is likely
-        // to be the one-line toString, and what ran is in [reported] only.
+        // else - and logged first, with what ran when a tool did, because
+        // the caller's own line is likely to be the one-line toString. A
+        // caller may rely on it: every environment failure this library
+        // throws comes from inside this loop.
         logger.error(e.reported);
         rethrow;
       } on FapBuildException catch (e) {
@@ -156,8 +159,10 @@ class FapBuilder {
         results.add(await _buildApp(item, out, apps));
       } on FapEnvironmentException catch (e) {
         // Thrown on rather than returned, so the caller can build somewhere
-        // else - and logged first, because the caller's own line is likely
-        // to be the one-line toString, and what ran is in [reported] only.
+        // else - and logged first, with what ran when a tool did, because
+        // the caller's own line is likely to be the one-line toString. A
+        // caller may rely on it: every environment failure this library
+        // throws comes from inside this loop.
         logger.error(e.reported);
         rethrow;
       } on FapBuildException catch (e) {

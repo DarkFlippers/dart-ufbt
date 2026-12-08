@@ -10,8 +10,9 @@ class FapBuildException implements Exception {
   final String message;
 
   /// What ran, for whoever reads the report: the working directory and the
-  /// command line. Kept out of [toString] because a compile carries kilobytes
-  /// of argv; [reported] is the form for a log.
+  /// command line, under a line saying the tool printed nothing when it did
+  /// not. Null when no tool ran. Kept out of [toString] because a compile
+  /// carries kilobytes of argv; [reported] is the form for a log.
   final String? diagnostics;
 
   /// What the tool printed before it failed, all of its stdout and then all of
@@ -19,8 +20,10 @@ class FapBuildException implements Exception {
   /// nothing, or when no tool ran.
   ///
   /// Not part of [reported]. It quotes the source being compiled, and a log
-  /// leaves the machine - a caller shows it to the person who asked for the
-  /// build, who can pass it on.
+  /// may leave the machine - a caller shows it to the person who asked for the
+  /// build, who can pass it on. [runTool] does echo it to the logger, through
+  /// [UfbtLogger.raw]: console text with no level, which a caller that keeps
+  /// logs by level does not keep.
   final String? output;
 
   /// The message with its [diagnostics] under it, for a log rather than a UI.
@@ -60,7 +63,7 @@ class FapToolchainException extends FapEnvironmentException {
 /// A silent failure is the toolchain failing rather than the app. A compiler
 /// that rejects source always says why, so a tool that exits non-zero in
 /// silence did not get as far as reading it - on Windows that is how `gcc`
-/// reports a `cc1` that could not start.
+/// reports a `cc1` that started and could not load its DLL.
 Future<String> runTool(
   String executable,
   List<String> arguments, {
@@ -69,7 +72,9 @@ Future<String> runTool(
 }) async {
   final command = quotedCommandLine(executable, arguments);
   final name = executable.split(Platform.pathSeparator).last;
-  final where = 'ran in: ${workingDirectory ?? Directory.current.path}';
+  // Only on a failure: reading the current directory can throw itself, on a
+  // POSIX one that was deleted, and must not fail a build that would work.
+  String where() => 'ran in: ${workingDirectory ?? Directory.current.path}';
   if (logger.verbose) logger.raw(command);
   final ProcessResult result;
   try {
@@ -82,13 +87,15 @@ Future<String> runTool(
         File(executable).parent.path,
       ),
       includeParentEnvironment: false,
+      stdoutEncoding: _toolEncoding,
+      stderrEncoding: _toolEncoding,
     );
   } on ProcessException catch (e) {
     // Its toString ends in the whole command line, kilobytes of it for a
     // compile: the line says what went wrong, [diagnostics] what ran.
     throw FapToolchainException(
       '$name could not start: ${e.message.trim()} (error ${e.errorCode})',
-      diagnostics: [where, command].join('\n'),
+      diagnostics: [where(), command].join('\n'),
     );
   }
   final out = result.stdout as String;
@@ -110,17 +117,26 @@ Future<String> runTool(
       message,
       diagnostics: [
         'it wrote nothing to stdout or stderr',
-        where,
+        where(),
         command,
       ].join('\n'),
     );
   }
   throw FapBuildException(
     message,
-    diagnostics: [where, command].join('\n'),
+    diagnostics: [where(), command].join('\n'),
     output: output,
   );
 }
+
+/// How a tool's output is read. gcc repeats the source line it complains
+/// about, bytes and all, and a source file need not be UTF-8: the default
+/// decoder off Windows rejects a malformed byte, and with it the whole run -
+/// exit code and errors both. Windows keeps the system code page, which is
+/// how the toolchain spells a path under a non-English user's folder.
+final Encoding _toolEncoding = Platform.isWindows
+    ? systemEncoding
+    : const Utf8Codec(allowMalformed: true);
 
 /// [base] with the toolchain's `bin` first on PATH, which is what fbtenv does
 /// before ufbt runs anything.

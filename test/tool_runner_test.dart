@@ -14,6 +14,10 @@ void main(List<String> args) {
       stdout.write(Platform.environment['PATH']);
     case 'cwd':
       stdout.write(Directory.current.path);
+    case 'latin1':
+      // "caf\xE9" as Latin-1: not valid UTF-8.
+      stderr.add([...'app.c:3:9: error: stray in "caf'.codeUnits, 0xE9, 10]);
+      exitCode = 1;
     case 'silent':
       exitCode = int.parse(args[1]);
     case 'talk':
@@ -53,8 +57,8 @@ void main() {
     // spawns loads a DLL that only the toolchain's bin holds. Compared whole
     // rather than with startsWith: the inherited PATH has to survive behind
     // it unchanged, and the Dart SDK's bin - this test's stand-in for the
-    // toolchain's - is on CI's PATH already, so a prefix check could pass
-    // with nothing prepended.
+    // toolchain's - can already be first on a CI runner's PATH, where a
+    // prefix check would pass with nothing prepended.
     test('with the directory it lives in first on PATH', () async {
       final key = Platform.environment.keys.firstWhere(
         (name) => name.toUpperCase() == 'PATH',
@@ -128,6 +132,21 @@ void main() {
                 'diagnostics',
                 contains('--a-long-argument'),
               ),
+        ),
+      );
+    });
+
+    test('keeps output that is not UTF-8', () async {
+      // gcc echoes the source line it complains about, in whatever encoding
+      // the file was saved in.
+      await expectLater(
+        run('latin1'),
+        throwsA(
+          isA<FapBuildException>().having(
+            (e) => e.output,
+            'output',
+            contains('error: stray'),
+          ),
         ),
       );
     });
