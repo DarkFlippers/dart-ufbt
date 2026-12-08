@@ -116,21 +116,15 @@ Future<String> runTool(
 
   final message =
       '$name failed with exit code ${describeExitCode(result.exitCode)}';
+  final diagnostics = [
+    if (output.isEmpty) 'it wrote nothing to stdout or stderr',
+    where(),
+    command,
+  ].join('\n');
   if (output.isEmpty) {
-    throw FapToolchainException(
-      message,
-      diagnostics: [
-        'it wrote nothing to stdout or stderr',
-        where(),
-        command,
-      ].join('\n'),
-    );
+    throw FapToolchainException(message, diagnostics: diagnostics);
   }
-  throw FapBuildException(
-    message,
-    diagnostics: [where(), command].join('\n'),
-    output: output,
-  );
+  throw FapBuildException(message, diagnostics: diagnostics, output: output);
 }
 
 /// How a tool's output is read. gcc repeats the source line it complains

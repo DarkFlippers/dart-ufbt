@@ -120,13 +120,7 @@ class FapBuilder {
     for (final app in ordered) {
       try {
         results.add(await _buildApp(app, out, apps));
-      } on FapEnvironmentException catch (e) {
-        // Thrown on rather than returned, so the caller can build somewhere
-        // else - and logged first, with what ran when a tool did, because
-        // the caller's own line is likely to be the one-line toString. A
-        // caller may rely on it: every environment failure this library
-        // throws comes from inside this loop.
-        logger.error(e.reported);
+      } on FapEnvironmentException {
         rethrow;
       } on FapBuildException catch (e) {
         logger.error(e.reported);
@@ -157,13 +151,7 @@ class FapBuilder {
     for (final item in [...embedded, app]) {
       try {
         results.add(await _buildApp(item, out, apps));
-      } on FapEnvironmentException catch (e) {
-        // Thrown on rather than returned, so the caller can build somewhere
-        // else - and logged first, with what ran when a tool did, because
-        // the caller's own line is likely to be the one-line toString. A
-        // caller may rely on it: every environment failure this library
-        // throws comes from inside this loop.
-        logger.error(e.reported);
+      } on FapEnvironmentException {
         rethrow;
       } on FapBuildException catch (e) {
         logger.error(e.reported);
