@@ -137,6 +137,9 @@ class UfbtProgressTask {
     _logger._emitProgress(_progress);
   }
 
+  /// Marks the task failed. [message] is display state only: no sink logs
+  /// it, and the console only ends the task's line, so a caller whose reason
+  /// should be seen logs it as well, or throws it.
   void fail({String? message}) {
     if (_progress.isDone) return;
     _progress = _progress.copyWith(
