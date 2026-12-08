@@ -90,11 +90,11 @@ class UfbtSdkDeployer {
       final state = UfbtState.read(paths.stateFile);
       if (state == null) {
         // Deployed over, as if there were no folder: one without a state
-        // file holds no SDK this knows of. On Windows the toolchain is
-        // downloaded and unpacked inside it, so installing the toolchain
-        // first leaves it behind, and throwing here failed every SDK deploy
-        // that was not forced, until the folder was deleted by hand. The swap
-        // below replaces the folder whole.
+        // file holds no SDK this knows of. A Windows toolchain installed
+        // first left one behind, from when it was downloaded and unpacked in
+        // here, and throwing here failed every SDK deploy that was not
+        // forced until the folder was deleted by hand. The swap below
+        // replaces the folder whole.
         logger.info('No SDK state in ${sdkTargetDir.path}, deploying over it');
       } else if (UfbtSdkLoader.alwaysUpdateVersions.contains(state.version)) {
         logger.info('Cannot determine current SDK version, updating');

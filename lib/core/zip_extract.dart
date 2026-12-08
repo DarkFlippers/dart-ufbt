@@ -26,48 +26,53 @@ Future<void> extractZip(
   UfbtProgressTask? task;
   try {
     final archive = ZipDecoder().decodeStream(input);
-    final progress = task = logger.progress('', total: archive.length);
+    task = logger.progress('', total: archive.length);
     var done = 0;
     for (final entry in archive) {
       final entryPath = _safeEntryPath(targetDir, entry.name);
       if (entryPath != null) {
         if (entry.isFile) {
-          // The handle closed here too, not only through the stream: a write
-          // that failed - a full disk - leaves its bytes in the stream's
-          // buffer, so the stream's own close writes them again, throws
-          // again, and never reaches the handle.
-          final handle = FileHandle(entryPath, mode: FileAccess.write);
-          // A buffer no bigger than the entry, rather than the stream's
-          // default megabyte for each of the toolchain's 18,000 files.
-          final output = OutputFileStream.withFileHandle(
-            handle,
-            bufferSize: entry.size.clamp(
-              1,
-              OutputFileStream.kDefaultBufferSize,
-            ),
-          );
-          try {
-            entry.writeContent(output);
-          } finally {
-            try {
-              await output.close();
-            } finally {
-              await handle.close();
-            }
-          }
+          _writeFile(entry, entryPath);
         } else {
           Directory(entryPath).createSync(recursive: true);
         }
       }
-      progress.update(current: ++done);
+      task.update(current: ++done);
       await Future<void>.delayed(Duration.zero);
     }
-    progress.finish();
+    task.finish();
   } catch (e) {
     task?.fail(message: '$e');
     rethrow;
   } finally {
     await input.close();
+  }
+}
+
+/// Writes [entry] to [path], and closes the file however that ends.
+///
+/// The handle is closed here too, not only through the stream: a write that
+/// failed - a full disk - leaves its bytes in the stream's buffer, so the
+/// stream's own close writes them again, throws again, and never reaches the
+/// handle. Closed synchronously: awaiting a close per file cost the
+/// toolchain's 18,000 about two seconds, and [extractZip] yields between
+/// entries anyway.
+void _writeFile(ArchiveFile entry, String path) {
+  final handle = FileHandle(path, mode: FileAccess.write);
+  // A buffer no bigger than the entry, rather than the stream's default
+  // megabyte for each file.
+  final output = OutputFileStream.withFileHandle(
+    handle,
+    bufferSize: entry.size.clamp(1, OutputFileStream.kDefaultBufferSize),
+  );
+  try {
+    entry.writeContent(output);
+  } finally {
+    try {
+      output.closeSync();
+    } finally {
+      handle.closeSync();
+    }
   }
 }
 

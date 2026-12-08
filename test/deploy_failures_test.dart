@@ -15,24 +15,22 @@ import 'package:test/test.dart';
 
 final String sep = Platform.pathSeparator;
 
-/// [files], by path inside the archive, as a zip: what the SDK ships as, and
-/// the toolchain on Windows.
-List<int> zipOf(Map<String, String> files) {
+/// [files], by path inside the archive.
+Archive archiveWith(Map<String, String> files) {
   final archive = Archive();
   files.forEach((name, content) {
     archive.addFile(ArchiveFile.string(name, content));
   });
-  return ZipEncoder().encodeBytes(archive);
+  return archive;
 }
 
-/// The same as a `.tar.gz`, the toolchain's archive everywhere else.
-List<int> tarGzOf(Map<String, String> files) {
-  final archive = Archive();
-  files.forEach((name, content) {
-    archive.addFile(ArchiveFile.string(name, content));
-  });
-  return GZipEncoder().encodeBytes(TarEncoder().encodeBytes(archive));
-}
+/// [files] as a zip: what the SDK ships as, and the toolchain on Windows.
+List<int> zipOf(Map<String, String> files) =>
+    ZipEncoder().encodeBytes(archiveWith(files));
+
+/// [files] as a `.tar.gz`, the toolchain's archive everywhere else.
+List<int> tarGzOf(Map<String, String> files) =>
+    GZipEncoder().encodeBytes(TarEncoder().encodeBytes(archiveWith(files)));
 
 void main() {
   late Directory base;
@@ -74,10 +72,9 @@ void main() {
     }
 
     test('deploys over a folder that has no state file', () async {
-      // What a Windows toolchain deploy leaves behind: it downloads and
-      // unpacks inside the SDK's folder and moves the toolchain out, so the
-      // folder outlives it - empty after a success, still holding the
-      // archive after a failure.
+      // What a Windows toolchain deploy left behind when it downloaded and
+      // unpacked inside the SDK's folder: the folder outlived it - empty
+      // after a success, still holding the archive after a failure.
       paths.currentSdkDir.createSync(recursive: true);
       final leftover = File('${paths.currentSdkDir.path}${sep}leftover.zip')
         ..writeAsStringSync('from the toolchain');
@@ -112,14 +109,12 @@ void main() {
       );
     });
 
-    /// Where deploy() looks for an archive it already has - so these tests
-    /// download nothing: in the SDK's folder on Windows, beside the toolchain
-    /// elsewhere.
+    /// Where deploy() looks for an archive it already has, so these tests
+    /// download nothing.
     File archiveInPlace() {
       final name = deployer.status().url.split('/').last;
-      final dir = Platform.isWindows ? paths.currentSdkDir : paths.toolchainDir;
-      dir.createSync(recursive: true);
-      return File('${dir.path}$sep$name');
+      paths.toolchainDir.createSync(recursive: true);
+      return File('${paths.toolchainDir.path}$sep$name');
     }
 
     /// [files] as the toolchain's own archive format here.

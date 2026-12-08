@@ -64,9 +64,6 @@ class UfbtToolchainDeployer {
         '.$suffix';
   }
 
-  Directory get _archiveDir =>
-      Platform.isWindows ? paths.currentSdkDir : paths.toolchainDir;
-
   UfbtToolchainInfo status() {
     final version = toolchainVersion;
     final archDir = paths.toolchainArchDir(archDirName);
@@ -100,7 +97,9 @@ class UfbtToolchainDeployer {
 
     final archiveName = info.url.split('/').last;
     final distDirName = archiveName.replaceAll('-${info.version}.tar.gz', '');
-    final archiveFile = File(UfbtPaths.join(_archiveDir.path, archiveName));
+    final archiveFile = File(
+      UfbtPaths.join(paths.toolchainDir.path, archiveName),
+    );
 
     logger.raw('Checking if downloaded toolchain tgz exists..', newline: false);
     if (archiveFile.existsSync()) {
@@ -165,7 +164,11 @@ class UfbtToolchainDeployer {
     bool usePartFile = false,
   }) async {
     try {
-      await fetcher.fetchFile(info.url, _archiveDir, usePartFile: usePartFile);
+      await fetcher.fetchFile(
+        info.url,
+        paths.toolchainDir,
+        usePartFile: usePartFile,
+      );
       return true;
     } catch (e) {
       logger.error('Failed to download ${info.url}: $e');
@@ -176,7 +179,16 @@ class UfbtToolchainDeployer {
   Future<bool> _deployWindows(UfbtToolchainInfo info) async {
     final archiveName = info.url.split('/').last;
     final distDirName = archiveName.replaceAll('-${info.version}.zip', '');
-    final archiveFile = File(UfbtPaths.join(_archiveDir.path, archiveName));
+    // Downloaded and unpacked beside the toolchain, as on the other
+    // platforms. Upstream's script does both inside the SDK's folder - its
+    // own "TODO FL-3536: fix path to download_dir" - which holds there only
+    // because the script ships with the SDK. Installed on its own, the
+    // toolchain left that folder behind with no SDK in it; and the move into
+    // place is a rename, which does not cross drives, so a toolchain path on
+    // another drive could not have taken it.
+    final archiveFile = File(
+      UfbtPaths.join(paths.toolchainDir.path, archiveName),
+    );
     final archDir = Directory(info.archDir);
     DirectorySwap.recoverInterrupted(archDir, onWarning: logger.warning);
 
@@ -191,7 +203,9 @@ class UfbtToolchainDeployer {
 
     paths.toolchainDir.createSync(recursive: true);
 
-    final distDir = Directory(UfbtPaths.join(_archiveDir.path, distDirName));
+    final distDir = Directory(
+      UfbtPaths.join(paths.toolchainDir.path, distDirName),
+    );
     if (distDir.existsSync()) {
       logger.raw('Cleaning up temp toolchain path..');
       await distDir.delete(recursive: true);
@@ -203,9 +217,7 @@ class UfbtToolchainDeployer {
     logger.raw('moving..', newline: false);
     if (!distDir.existsSync()) return _unpackedNothing(archiveFile, distDir);
     // Onto the staging name first, so an interrupted run leaves something
-    // recoverInterrupted knows to sweep. It also brings the tree alongside the
-    // toolchain before the swap, since the unpack lands it under the SDK
-    // directory rather than beside its destination.
+    // recoverInterrupted knows to sweep.
     final staging = DirectorySwap.staging(archDir);
     if (staging.existsSync()) await staging.delete(recursive: true);
     distDir.renameSync(staging.path);
@@ -312,12 +324,11 @@ class UfbtToolchainDeployer {
           task.advance();
         });
 
-    final done = Future.wait([
+    await Future.wait([
       count(process.stdout),
       count(process.stderr, keep: true),
     ]);
     final exitCode = await process.exitCode;
-    await done;
     if (exitCode != 0) {
       final why = ['tar exited with $exitCode', ...lastSaid].join('; ');
       task.fail(message: why);
@@ -330,11 +341,12 @@ class UfbtToolchainDeployer {
 
   Future<bool> _unpackZip(File archiveFile) async {
     try {
-      await extractZip(archiveFile, _archiveDir, logger);
+      await extractZip(archiveFile, paths.toolchainDir, logger);
     } catch (e) {
-      // Logged as well as failed: a progress task's message reaches no
-      // log, so this was the reason nobody saw - a Windows extract that ran
-      // out of disk read only as a toolchain that did not deploy.
+      // Logged as well as failed, since a failed task's message reaches no
+      // log ([UfbtProgressTask.fail]): this was the reason nobody saw - a
+      // Windows extract that ran out of disk read only as a toolchain that
+      // did not deploy.
       logger.error('Failed to unpack ${archiveFile.path}: $e');
       return false;
     }
