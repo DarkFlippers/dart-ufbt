@@ -17,7 +17,15 @@ environment:
   sdk: ^3.13.1
 
 dependencies:
-  archive: ^4.0.0
+  # Held below 4.6.0 with qUnleashed, whose `pubspec.yaml` has the gzip side of
+  # it. Both decode sites here read zip - `ZipDecoder().decodeStream` in
+  # `sdk_deployer.dart`, and `extractFileToDisk` in `toolchain_deployer.dart`,
+  # reached only for a `.zip` toolchain - and neither passes flags. In 4.5.x a
+  # zip entry inflates unguarded, so damaged data throws; from 4.6.0
+  # `ZipFile.decompress` runs inside `guardDecode`, which with no flags turns
+  # that error into a short entry and no exception. Moving past it is a
+  # migration with its own tests, not a lockfile change.
+  archive: '>=4.0.0 <4.6.0'
   crypto: ^3.0.7
   image: ^4.3.0
 
