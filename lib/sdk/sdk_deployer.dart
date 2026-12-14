@@ -1,10 +1,9 @@
 import 'dart:io';
 
-import 'package:archive/archive_io.dart';
-
 import '../core/directory_swap.dart';
 import '../core/ufbt_paths.dart';
 import '../core/ufbt_state.dart';
+import '../core/zip_extract.dart';
 import '../log/logger.dart';
 import '../net/file_fetcher.dart';
 import 'deploy_task.dart';
@@ -90,12 +89,14 @@ class UfbtSdkDeployer {
     if (!task.force && sdkTargetDir.existsSync()) {
       final state = UfbtState.read(paths.stateFile);
       if (state == null) {
-        throw PathNotFoundException(
-          paths.stateFile.path,
-          const OSError('No such file or directory', 2),
-        );
-      }
-      if (UfbtSdkLoader.alwaysUpdateVersions.contains(state.version)) {
+        // Deployed over, as if there were no folder: one without a state
+        // file holds no SDK this knows of. A Windows toolchain installed
+        // first left one behind, from when it was downloaded and unpacked in
+        // here, and throwing here failed every SDK deploy that was not
+        // forced until the folder was deleted by hand. The swap below
+        // replaces the folder whole.
+        logger.info('No SDK state in ${sdkTargetDir.path}, deploying over it');
+      } else if (UfbtSdkLoader.alwaysUpdateVersions.contains(state.version)) {
         logger.info('Cannot determine current SDK version, updating');
       } else if (state.version == loader.metadata['version'] &&
           state.hwTarget == task.hwTarget) {
@@ -123,13 +124,13 @@ class UfbtSdkDeployer {
     // left by an interrupted run is a whole SDK, and this runs on the
     // isolate drawing the progress the extract is about to report.
     if (incoming.existsSync()) await incoming.delete(recursive: true);
-    await _extractZip(sdkComponent, incoming);
+    await extractZip(sdkComponent, incoming, logger);
 
     // Into the staging tree, because the state file lives inside the SDK
     // directory. Writing it there means the swap commits the SDK and the
     // state that describes it in one move - where before, dying between the
-    // extract and the write left an SDK whose missing state file deploy()
-    // then threw on.
+    // extract and the write left an SDK with no state file, which deploy()
+    // used to throw on and now deploys over again.
     state.write(File(UfbtPaths.join(incoming.path, UfbtPaths.stateFileName)));
     await DirectorySwap.swapIn(
       sdkTargetDir,
@@ -138,45 +139,5 @@ class UfbtSdkDeployer {
     );
     logger.info('SDK deployed.');
     return true;
-  }
-
-  Future<void> _extractZip(File archiveFile, Directory targetDir) async {
-    targetDir.createSync(recursive: true);
-
-    final input = InputFileStream(archiveFile.path);
-    final archive = ZipDecoder().decodeStream(input);
-    final task = logger.progress('', total: archive.length);
-
-    var done = 0;
-    try {
-      for (final entry in archive) {
-        final entryPath = _safeEntryPath(targetDir, entry.name);
-        if (entryPath != null) {
-          if (entry.isFile) {
-            final output = OutputFileStream(entryPath);
-            entry.writeContent(output);
-            await output.close();
-          } else {
-            Directory(entryPath).createSync(recursive: true);
-          }
-        }
-        task.update(current: ++done);
-        await Future<void>.delayed(Duration.zero);
-      }
-    } catch (e) {
-      task.fail(message: '$e');
-      rethrow;
-    } finally {
-      await input.close();
-    }
-    task.finish();
-  }
-
-  static String? _safeEntryPath(Directory targetDir, String name) {
-    final parts = name.split(RegExp(r'[/\\]'));
-    if (parts.any((part) => part == '..' || part == '.')) return null;
-    final clean = parts.where((part) => part.isNotEmpty).toList();
-    if (clean.isEmpty) return null;
-    return [targetDir.path, ...clean].join(Platform.pathSeparator);
   }
 }

@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive_io.dart';
-
 import '../core/directory_swap.dart';
 import '../core/ufbt_paths.dart';
+import '../core/zip_extract.dart';
 import '../log/logger.dart';
 import '../net/file_fetcher.dart';
 
@@ -65,9 +64,6 @@ class UfbtToolchainDeployer {
         '.$suffix';
   }
 
-  Directory get _archiveDir =>
-      Platform.isWindows ? paths.currentSdkDir : paths.toolchainDir;
-
   UfbtToolchainInfo status() {
     final version = toolchainVersion;
     final archDir = paths.toolchainArchDir(archDirName);
@@ -101,7 +97,9 @@ class UfbtToolchainDeployer {
 
     final archiveName = info.url.split('/').last;
     final distDirName = archiveName.replaceAll('-${info.version}.tar.gz', '');
-    final archiveFile = File(UfbtPaths.join(_archiveDir.path, archiveName));
+    final archiveFile = File(
+      UfbtPaths.join(paths.toolchainDir.path, archiveName),
+    );
 
     logger.raw('Checking if downloaded toolchain tgz exists..', newline: false);
     if (archiveFile.existsSync()) {
@@ -123,7 +121,7 @@ class UfbtToolchainDeployer {
     final distDir = Directory(
       UfbtPaths.join(paths.toolchainDir.path, distDirName),
     );
-    if (!distDir.existsSync()) return false;
+    if (!distDir.existsSync()) return _unpackedNothing(archiveFile, distDir);
     // Renamed onto the staging name before the swap, so that a run which dies
     // here leaves something recoverInterrupted sweeps. Left under its own
     // name, an unpacked tree of ~1GB is orphaned for good - and since the dist
@@ -166,7 +164,11 @@ class UfbtToolchainDeployer {
     bool usePartFile = false,
   }) async {
     try {
-      await fetcher.fetchFile(info.url, _archiveDir, usePartFile: usePartFile);
+      await fetcher.fetchFile(
+        info.url,
+        paths.toolchainDir,
+        usePartFile: usePartFile,
+      );
       return true;
     } catch (e) {
       logger.error('Failed to download ${info.url}: $e');
@@ -177,19 +179,33 @@ class UfbtToolchainDeployer {
   Future<bool> _deployWindows(UfbtToolchainInfo info) async {
     final archiveName = info.url.split('/').last;
     final distDirName = archiveName.replaceAll('-${info.version}.zip', '');
-    final archiveFile = File(UfbtPaths.join(_archiveDir.path, archiveName));
+    // Downloaded and unpacked beside the toolchain, as on the other
+    // platforms. Upstream's script does both inside the SDK's folder - its
+    // own "TODO FL-3536: fix path to download_dir" - which holds there only
+    // because the script ships with the SDK. Installed on its own, the
+    // toolchain left that folder behind with no SDK in it; and the move into
+    // place is a rename, which does not cross drives, so a toolchain path on
+    // another drive could not have taken it.
+    final archiveFile = File(
+      UfbtPaths.join(paths.toolchainDir.path, archiveName),
+    );
     final archDir = Directory(info.archDir);
     DirectorySwap.recoverInterrupted(archDir, onWarning: logger.warning);
 
     if (!archiveFile.existsSync()) {
       logger.raw('Downloading Windows toolchain..', newline: false);
-      if (!await _download(info)) return false;
+      // Under a .part name, as elsewhere: an app closed during the download
+      // left a cut-off zip under the archive's own name, which every deploy
+      // after that took as downloaded and failed to unpack.
+      if (!await _download(info, usePartFile: true)) return false;
       logger.raw('done!');
     }
 
     paths.toolchainDir.createSync(recursive: true);
 
-    final distDir = Directory(UfbtPaths.join(_archiveDir.path, distDirName));
+    final distDir = Directory(
+      UfbtPaths.join(paths.toolchainDir.path, distDirName),
+    );
     if (distDir.existsSync()) {
       logger.raw('Cleaning up temp toolchain path..');
       await distDir.delete(recursive: true);
@@ -199,11 +215,9 @@ class UfbtToolchainDeployer {
     if (!await _unpackZip(archiveFile)) return false;
 
     logger.raw('moving..', newline: false);
-    if (!distDir.existsSync()) return false;
+    if (!distDir.existsSync()) return _unpackedNothing(archiveFile, distDir);
     // Onto the staging name first, so an interrupted run leaves something
-    // recoverInterrupted knows to sweep. It also brings the tree alongside the
-    // toolchain before the swap, since the unpack lands it under the SDK
-    // directory rather than beside its destination.
+    // recoverInterrupted knows to sweep.
     final staging = DirectorySwap.staging(archDir);
     if (staging.existsSync()) await staging.delete(recursive: true);
     distDir.renameSync(staging.path);
@@ -291,19 +305,34 @@ class UfbtToolchainDeployer {
       paths.toolchainDir.path,
     ]);
 
-    void count(Stream<List<int>> stream) {
-      stream
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((_) => task.advance());
-    }
+    // The last lines tar printed on stderr, which say why it failed - "No
+    // space left on device", "not in gzip format" - where the exit code says
+    // only that it did. The last ones rather than those starting "tar:":
+    // the decompressor's lines start with its own name, and bsdtar, which
+    // lists what it extracts on stderr, puts an entry's error on the end of
+    // that entry's line.
+    final lastSaid = <String>[];
 
-    count(process.stdout);
-    count(process.stderr);
+    Future<void> count(Stream<List<int>> stream, {bool keep = false}) => stream
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .forEach((line) {
+          if (keep) {
+            if (lastSaid.length == 3) lastSaid.removeAt(0);
+            lastSaid.add(line);
+          }
+          task.advance();
+        });
 
+    await Future.wait([
+      count(process.stdout),
+      count(process.stderr, keep: true),
+    ]);
     final exitCode = await process.exitCode;
     if (exitCode != 0) {
-      task.fail(message: 'tar exited with $exitCode');
+      final why = ['tar exited with $exitCode', ...lastSaid].join('; ');
+      task.fail(message: why);
+      logger.error('Failed to unpack ${archiveFile.path}: $why');
       return false;
     }
     task.finish();
@@ -311,15 +340,41 @@ class UfbtToolchainDeployer {
   }
 
   Future<bool> _unpackZip(File archiveFile) async {
-    final task = logger.progress('');
     try {
-      await extractFileToDisk(archiveFile.path, _archiveDir.path);
+      await extractZip(archiveFile, paths.toolchainDir, logger);
     } catch (e) {
-      task.fail(message: '$e');
+      // Logged as well as failed, since a failed task's message reaches no
+      // log ([UfbtProgressTask.fail]): this was the reason nobody saw - a
+      // Windows extract that ran out of disk read only as a toolchain that
+      // did not deploy.
+      logger.error('Failed to unpack ${archiveFile.path}: $e');
       return false;
     }
-    task.finish();
     return true;
+  }
+
+  /// For an archive that unpacked without the folder its name promises. Not
+  /// only one that holds something else: the zip reader takes a file with no
+  /// zip's end record - one cut short, or no zip at all - for an empty one,
+  /// so on Windows it ends here rather than in [_unpackZip]'s catch. Said,
+  /// rather than answered with a bare false, for the same reason as that.
+  ///
+  /// The archive is deleted, so the next deploy downloads it again: it is of
+  /// no use either way, and a deploy reuses whatever archive it finds. Kept,
+  /// it failed every deploy after it the same way until it was deleted by
+  /// hand. Not after an unpack that failed, where the likelier cause is the
+  /// disk and the archive is fine.
+  bool _unpackedNothing(File archiveFile, Directory distDir) {
+    logger.error(
+      'No toolchain at ${distDir.path} after unpacking ${archiveFile.path}: '
+      'the archive is damaged, or holds something else',
+    );
+    try {
+      archiveFile.deleteSync();
+    } catch (e) {
+      logger.warning('Could not remove ${archiveFile.path}: $e');
+    }
+    return false;
   }
 
   void _cleanup() {
