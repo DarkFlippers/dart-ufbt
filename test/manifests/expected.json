@@ -1,0 +1,620 @@
+{
+  "defines": [
+    {
+      "appid": "defines",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [
+        "NAME",
+        "JOINED=1",
+        "PAIR=VALUE",
+        "LIST_PAIR=VALUE",
+        "NUMBER=3",
+        "FLOAT=1.5",
+        "BOOL=True",
+        "NO_VALUE",
+        "ALONE",
+        "QUOTED=\\\"text\\\"",
+        "FROM_DICT=1",
+        "FROM_DICT_BARE"
+      ],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [
+        {
+          "name": "lib",
+          "fap_include_paths": [
+            "."
+          ],
+          "sources": [
+            "*.c*"
+          ],
+          "cflags": [],
+          "cdefines": [
+            "NAME",
+            "JOINED=1",
+            "PAIR=VALUE",
+            "LIST_PAIR=VALUE",
+            "NUMBER=3",
+            "FLOAT=1.5",
+            "BOOL=True",
+            "NO_VALUE",
+            "ALONE",
+            "QUOTED=\\\"text\\\"",
+            "FROM_DICT=1",
+            "FROM_DICT_BARE"
+          ],
+          "cincludes": []
+        }
+      ],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    }
+  ],
+  "defines_empty_pair": {
+    "refused": "not enough values to unpack (expected at least 1, got 0)"
+  },
+  "defines_number": {
+    "refused": "CPPDEFINES entry 3 is not a tuple, list, dict, string or None."
+  },
+  "defines_number_in_lib": {
+    "refused": "CPPDEFINES entry 3 is not a tuple, list, dict, string or None."
+  },
+  "defines_outside_a_list": [
+    {
+      "appid": "tuple",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [
+        "NAME",
+        "VALUE"
+      ],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [
+        {
+          "name": "tuple",
+          "fap_include_paths": [
+            "."
+          ],
+          "sources": [
+            "*.c*"
+          ],
+          "cflags": [],
+          "cdefines": [
+            "NAME=VALUE"
+          ],
+          "cincludes": []
+        },
+        {
+          "name": "tuple_of_one",
+          "fap_include_paths": [
+            "."
+          ],
+          "sources": [
+            "*.c*"
+          ],
+          "cflags": [],
+          "cdefines": [
+            "NAME"
+          ],
+          "cincludes": []
+        },
+        {
+          "name": "dict",
+          "fap_include_paths": [
+            "."
+          ],
+          "sources": [
+            "*.c*"
+          ],
+          "cflags": [],
+          "cdefines": [
+            "NAME=1",
+            "BARE"
+          ],
+          "cincludes": []
+        },
+        {
+          "name": "text",
+          "fap_include_paths": [
+            "."
+          ],
+          "sources": [
+            "*.c*"
+          ],
+          "cflags": [],
+          "cdefines": [
+            "NAME",
+            "JOINED=1",
+            "LAST"
+          ],
+          "cincludes": []
+        }
+      ],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "dict",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [
+        "NAME",
+        "BARE"
+      ],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    }
+  ],
+  "defines_triple": {
+    "refused": "Invalid tuple in CPPDEFINES: ('NAME', 'VALUE', 'MORE'), must be a tuple with only two elements"
+  },
+  "language": [
+    {
+      "appid": "app_0",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 1024,
+      "sources": [
+        "*.c",
+        "!test.c"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "Two\nlines",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "app_2",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 3072,
+      "sources": [
+        "*.c",
+        "!test.c"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "Two\nlines",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "notes",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "[1, 'a', None, True, 2.0, ('t',), {'b': [2]}, ()]; fedcbadefbdf; ['a', 'b', '', 'c']; (True, False, True, 'x', ''); (31, 12, 1000, -3, -4.0, 0.5); ('b.c', ('a/b.tar', '.gz'), 'a/b'); [(1, 'b'), (2, 'b')]; (True, True, True, False); tailconcatraw\\nABC",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    }
+  ],
+  "nfc_plugins": [
+    {
+      "appid": "saflok_mfc_parser",
+      "apptype": "Plugin",
+      "name": "",
+      "entry_point": "saflok_plugin_ep",
+      "stack_size": 0,
+      "sources": [
+        "plugins/supported_cards/saflok.c"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [
+        "SL_PROTO=SL_PROTO_MFC"
+      ],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "f7"
+      ],
+      "requires": [
+        "nfc"
+      ],
+      "fal_embedded": false
+    },
+    {
+      "appid": "ndef_ul_parser",
+      "apptype": "Plugin",
+      "name": "",
+      "entry_point": "ndef_plugin_ep",
+      "stack_size": 0,
+      "sources": [
+        "plugins/supported_cards/ndef.c"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [
+        "NDEF_PROTO=NDEF_PROTO_UL"
+      ],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "f7"
+      ],
+      "requires": [
+        "nfc"
+      ],
+      "fal_embedded": false
+    }
+  ],
+  "settings": [
+    {
+      "appid": "about",
+      "apptype": "ExtSettings",
+      "name": "About",
+      "entry_point": "about_settings_app",
+      "stack_size": 1024,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [
+        "assets"
+      ],
+      "fap_category": "assets",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [
+        "APP_ABOUT"
+      ],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [
+        "gui",
+        "dialogs"
+      ],
+      "fal_embedded": false
+    }
+  ],
+  "version_float": {
+    "refused": "Invalid fap_version 1.1: floats are not accepted because Python drops trailing zeros (1.10 becomes 1.1). Write the version as a string (\"1.0\") or a tuple ((1, 0))."
+  },
+  "version_hex": {
+    "refused": "Invalid version '0x1.2'. Must be in the form 'major.minor'"
+  },
+  "version_none": {
+    "refused": "Invalid fap_version None: expected a string like \"1.2\" or a tuple like (1, 2), got NoneType"
+  },
+  "version_number": {
+    "refused": "Invalid fap_version 2: expected a string like \"1.2\" or a tuple like (1, 2), got int"
+  },
+  "version_short": {
+    "refused": "Not enough version components"
+  },
+  "version_short_tuple": {
+    "refused": "Not enough version components"
+  },
+  "version_text": {
+    "refused": "Invalid version '1.2.x'. Must be in the form 'major.minor'"
+  },
+  "versions": [
+    {
+      "appid": "unset",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        0,
+        1
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "text",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        1,
+        10
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "text_of_three",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        1,
+        2,
+        3
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "tuple",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        1,
+        10
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "list",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        2,
+        0
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    },
+    {
+      "appid": "spaced",
+      "apptype": "External",
+      "name": "",
+      "entry_point": null,
+      "stack_size": 2048,
+      "sources": [
+        "*.c*"
+      ],
+      "fap_version": [
+        1,
+        2
+      ],
+      "fap_icon": null,
+      "fap_libs": [],
+      "fap_category": "",
+      "fap_author": "",
+      "fap_description": "",
+      "fap_weburl": "",
+      "cdefines": [],
+      "fap_icon_assets": null,
+      "fap_icon_assets_symbol": null,
+      "fap_private_libs": [],
+      "fap_file_assets": null,
+      "targets": [
+        "all"
+      ],
+      "requires": [],
+      "fal_embedded": false
+    }
+  ]
+}

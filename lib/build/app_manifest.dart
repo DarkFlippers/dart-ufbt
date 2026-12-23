@@ -21,6 +21,7 @@ enum FlipperAppType {
   startup('StartupHook'),
   external('External'),
   menuExternal('MenuExternal'),
+  extSettings('ExtSettings'),
   metapackage('Package'),
   plugin('Plugin');
 
@@ -38,6 +39,7 @@ enum FlipperAppType {
     'STARTUP' => startup,
     'EXTERNAL' => external,
     'MENUEXTERNAL' => menuExternal,
+    'EXTSETTINGS' => extSettings,
     'METAPACKAGE' => metapackage,
     'PLUGIN' => plugin,
     _ => null,
@@ -62,12 +64,13 @@ class FlipperLibrary {
   final List<String> cincludes;
 
   static FlipperLibrary fromCall(FamCall call) {
+    final name = _string(call['name']) ?? '';
     return FlipperLibrary(
-      name: _string(call['name']) ?? '',
+      name: name,
       fapIncludePaths: _strings(call['fap_include_paths']) ?? const ['.'],
       sources: _strings(call['sources']) ?? const ['*.c*'],
       cflags: _strings(call['cflags']) ?? const [],
-      cdefines: _strings(call['cdefines']) ?? const [],
+      cdefines: _libraryDefines(call['cdefines'], 'library $name'),
       cincludes: _strings(call['cincludes']) ?? const [],
     );
   }
@@ -128,6 +131,7 @@ class FlipperApplication {
   bool get isExternal =>
       apptype == FlipperAppType.external ||
       apptype == FlipperAppType.menuExternal ||
+      apptype == FlipperAppType.extSettings ||
       apptype == FlipperAppType.plugin;
 
   bool get doStrictImportChecks => apptype != FlipperAppType.plugin;
@@ -195,14 +199,14 @@ class FlipperApplication {
           ? 0
           : _int(call['stack_size']) ?? 2048,
       sources: _strings(call['sources']) ?? const ['*.c*'],
-      fapVersion: _version(call['fap_version'], appid),
+      fapVersion: _version(call, appid),
       fapIcon: _string(call['fap_icon']),
       fapLibs: _strings(call['fap_libs']) ?? const [],
       fapCategory: _string(call['fap_category']) ?? '',
       fapAuthor: _string(call['fap_author']) ?? '',
       fapDescription: _string(call['fap_description']) ?? '',
       fapWeburl: _string(call['fap_weburl']) ?? '',
-      cdefines: _strings(call['cdefines']) ?? const [],
+      cdefines: _appDefines(call['cdefines'], appid),
       fapIconAssets: _string(call['fap_icon_assets']),
       fapIconAssetsSymbol: _string(call['fap_icon_assets_symbol']),
       fapPrivateLibs: libs,
@@ -214,29 +218,79 @@ class FlipperApplication {
     );
   }
 
-  static List<int> _version(Object? raw, String appid) {
-    if (raw is List) {
-      final parts = raw.whereType<int>().toList();
-      if (parts.length >= 2) return parts;
-    }
-    final text = _string(raw) ?? '0.1';
-    final parts = <int>[];
-    for (final part in text.split('.')) {
-      final value = int.tryParse(part.trim());
-      if (value == null) {
-        throw FlipperManifestException(
-          "Invalid version '$text'. Must be in the form 'major.minor'",
-        );
-      }
-      parts.add(value);
-    }
-    if (parts.length < 2) {
+  static List<int> _version(FamCall call, String appid) {
+    if (!call.kwargs.containsKey('fap_version')) return const [0, 1];
+
+    final raw = call['fap_version'];
+    final parts = switch (raw) {
+      final String text => [
+        for (final part in text.split('.')) int.tryParse(part, radix: 10),
+      ],
+      final List<Object?> list => list,
+      _ => const <Object?>[],
+    };
+    final version = parts.whereType<int>().toList();
+    if (version.length < 2 || version.length != parts.length) {
+      final hint = raw is double
+          ? '. A number drops its trailing zeros: 1.10 becomes 1.1'
+          : '';
       throw FlipperManifestException(
-        "Invalid version '$text'. Not enough version components",
+        'Invalid fap_version ${FamParser.str(raw)} for $appid: expected whole '
+        'numbers, as "1.2" or (1, 2)$hint',
       );
     }
-    return parts;
+    return version;
   }
+}
+
+/// The `cdefines` of an app. fbt unpacks them into a list of its own, so each
+/// item is an entry, and of a dict only the names are left.
+List<String> _appDefines(Object? value, String appid) =>
+    _defines(switch (value) {
+      final List<Object?> list => list,
+      final Map<Object?, Object?> map => map.keys,
+      _ => [value],
+    }, appid);
+
+/// The `cdefines` of a private library. These reach SCons as they are, and
+/// there a tuple or a dict outside a list is one entry, and a string is split
+/// on whitespace.
+List<String> _libraryDefines(Object? value, String library) =>
+    _defines(switch (value) {
+      final String text => RegExp(r'\S+').allMatches(text).map((m) => m[0]),
+      final List<Object?> list when !FamParser.isTuple(list) => list,
+      _ => [value],
+    }, library);
+
+/// [entries] as `NAME` or `NAME=VALUE`, as SCons renders a list of them: a
+/// string, a `(name, value)` pair, or a dict of names to values. A value of
+/// None, or a tuple of the name alone, leaves the bare name, and an entry of
+/// None is skipped.
+///
+/// Any other entry is refused, as SCons refuses it. A define that is dropped
+/// instead is a build that fails somewhere else, or one that succeeds and is
+/// wrong.
+List<String> _defines(Iterable<Object?> entries, String owner) {
+  String define(Object? name, Object? value) => value == null
+      ? FamParser.str(name)
+      : '${FamParser.str(name)}=${FamParser.str(value)}';
+
+  return [
+    for (final entry in entries)
+      ...switch (entry) {
+        null => const <String>[],
+        final String text => [text],
+        [final name] => [FamParser.str(name)],
+        [final name, final value] => [define(name, value)],
+        final Map<Object?, Object?> map => [
+          for (final MapEntry(:key, :value) in map.entries) define(key, value),
+        ],
+        _ => throw FlipperManifestException(
+          'Invalid cdefines entry ${FamParser.str(entry)} in $owner: expected '
+          '"NAME", "NAME=VALUE" or ("NAME", "VALUE")',
+        ),
+      },
+  ];
 }
 
 String? _string(Object? value) => value is String ? value : null;

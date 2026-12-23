@@ -1,0 +1,17 @@
+# fbt unpacks an app's defines into a list, and hands a library's to SCons as
+# they are, so the same value is not the same defines.
+PAIR = ("NAME", "VALUE")
+DICT = {"NAME": 1, "BARE": None}
+
+App(
+    appid="tuple",
+    apptype=FlipperAppType.EXTERNAL,
+    cdefines=PAIR,
+    fap_private_libs=[
+        Lib(name="tuple", cdefines=PAIR),
+        Lib(name="tuple_of_one", cdefines=("NAME",)),
+        Lib(name="dict", cdefines=DICT),
+        Lib(name="text", cdefines=" NAME  JOINED=1\nLAST"),
+    ],
+)
+App(appid="dict", apptype=FlipperAppType.EXTERNAL, cdefines=DICT)

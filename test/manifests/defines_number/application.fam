@@ -1,0 +1,1 @@
+App(appid="defines_number", apptype=FlipperAppType.EXTERNAL, cdefines=[3])
