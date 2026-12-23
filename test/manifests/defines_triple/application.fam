@@ -1,0 +1,5 @@
+App(
+    appid="defines_triple",
+    apptype=FlipperAppType.EXTERNAL,
+    cdefines=[("NAME", "VALUE", "MORE")],
+)

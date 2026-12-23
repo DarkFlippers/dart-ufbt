@@ -39,13 +39,28 @@ abstract final class FamParser {
     String? manifestPath,
     Map<String, String> environment = const {},
   }) {
-    final program = _Parser(_Lexer(source).tokenize()).parseProgram();
+    final text = _universalNewlines(source);
+    final program = _Parser(_Lexer(text).tokenize()).parseProgram();
     return _Interpreter(
       manifestPath: manifestPath,
       environment: environment,
     ).run(program, names);
   }
+
+  /// What `str()` makes of a value a manifest passed.
+  static String str(Object? value) => _str(value);
+
+  /// Whether a value a manifest passed is a tuple and not a list.
+  static bool isTuple(Object? value) => value is _Tuple;
 }
+
+/// [text] with the line endings Python leaves in a file it opens as text.
+///
+/// Two chained replaceAll cost four times the read itself, and most files have
+/// no CR at all.
+String _universalNewlines(String text) => text.contains('\r')
+    ? text.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
+    : text;
 
 Never _fail(int line, String message) =>
     throw FamParseException('application.fam:$line: $message');
@@ -2395,13 +2410,9 @@ class _Interpreter {
       _fail(line, "open() refuses a file this large: '$path'");
     }
     _step(line, _ioStepCost);
-    final decoded = utf8.decode(bytes, allowMalformed: true);
-    // Two chained replaceAll cost four times the read itself, and most
-    // files have no CR at all.
-    final text = decoded.contains('\r')
-        ? decoded.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
-        : decoded;
-    return _TextFile(text);
+    return _TextFile(
+      _universalNewlines(utf8.decode(bytes, allowMalformed: true)),
+    );
   }
 
   Object? _range(List<Object?> args, Map<String, Object?> kwargs, int line) {

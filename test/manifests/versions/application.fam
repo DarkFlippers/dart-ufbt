@@ -1,0 +1,6 @@
+App(appid="unset", apptype=FlipperAppType.EXTERNAL)
+App(appid="text", apptype=FlipperAppType.EXTERNAL, fap_version="1.10")
+App(appid="text_of_three", apptype=FlipperAppType.EXTERNAL, fap_version="1.2.3")
+App(appid="tuple", apptype=FlipperAppType.EXTERNAL, fap_version=(1, 10))
+App(appid="list", apptype=FlipperAppType.EXTERNAL, fap_version=[2, 0])
+App(appid="spaced", apptype=FlipperAppType.EXTERNAL, fap_version=" 1 . 2 ")

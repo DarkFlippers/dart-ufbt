@@ -1,0 +1,22 @@
+# Every shape SCons takes in a list of defines.
+DEFINES = [
+    "NAME",
+    "JOINED=1",
+    ("PAIR", "VALUE"),
+    ["LIST_PAIR", "VALUE"],
+    ("NUMBER", 3),
+    ("FLOAT", 1.5),
+    ("BOOL", True),
+    ("NO_VALUE", None),
+    ("ALONE",),
+    ("QUOTED", '\\"text\\"'),
+    {"FROM_DICT": 1, "FROM_DICT_BARE": None},
+    None,
+]
+
+App(
+    appid="defines",
+    apptype=FlipperAppType.EXTERNAL,
+    cdefines=DEFINES,
+    fap_private_libs=[Lib(name="lib", cdefines=DEFINES)],
+)

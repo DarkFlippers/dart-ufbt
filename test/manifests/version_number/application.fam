@@ -1,0 +1,1 @@
+App(appid="version_number", apptype=FlipperAppType.EXTERNAL, fap_version=2)

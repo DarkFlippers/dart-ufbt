@@ -1,0 +1,5 @@
+App(
+    appid="defines_number_in_lib",
+    apptype=FlipperAppType.EXTERNAL,
+    fap_private_libs=[Lib(name="lib", cdefines=[3])],
+)
