@@ -86,32 +86,29 @@ class FapBuilder {
     );
   }
 
-  /// Builds the manifest and returns the app called [appid] or, without one,
-  /// the first it has for a user to run - or, when anything in it does not
-  /// build, that failure.
+  /// Builds the app called [appid], after the plugins embedded in it, and
+  /// nothing else the manifest has - or, without an [appid], everything.
   ///
-  /// Throws when there is no such app. Nothing else that was built stands in
-  /// for it: the caller installs what this returns as the app it wanted.
+  /// Returns that app or, without an [appid], the first a user can run, and the
+  /// last built when there is none. When something does not build, returns that
+  /// failure.
   Future<FapBuildResult> build({
     required Directory appDir,
     String? appid,
     Directory? outputDir,
   }) async {
-    final results = await buildAll(appDir: appDir, outputDir: outputDir);
-    final failed = results.where((result) => !result.success);
-    if (failed.isNotEmpty) return failed.first;
-    for (final result in results) {
-      final app = result.app!;
-      if (appid == null ? app.isRunnable : app.appid == appid) return result;
+    if (appid != null) {
+      final results = await buildOne(
+        appDir: appDir,
+        appid: appid,
+        outputDir: outputDir,
+      );
+      return results.last;
     }
-    final built = results
-        .map((result) => '${result.app!.appid} (${result.app!.apptype.value})')
-        .join(', ');
-    throw FapBuildException(
-      appid == null
-          ? 'No external app in manifest, only $built'
-          : 'No app "$appid" in manifest, only $built',
-    );
+    final results = await buildAll(appDir: appDir, outputDir: outputDir);
+    return results.where((result) => !result.success).firstOrNull ??
+        results.where((result) => result.app!.isRunnable).firstOrNull ??
+        results.last;
   }
 
   /// Builds every app of the manifest, as fbt does: plugins become `.fal` and

@@ -153,7 +153,7 @@ void main() {
       );
     });
 
-    test('build returns a failure in a plugin embedded in the app', () async {
+    test('an app is what stopped it, when a plugin of its own did', () async {
       deploy('talk');
       File(UfbtPaths.join(app.path, 'application.fam')).writeAsStringSync(
         'App(appid="hello_plugin", apptype=FlipperAppType.PLUGIN, '
@@ -162,7 +162,7 @@ void main() {
         mode: FileMode.append,
       );
 
-      final result = await builder.build(appDir: app);
+      final result = await builder.build(appDir: app, appid: 'hello');
 
       expect(result.success, isFalse);
       expect(result.app?.appid, 'hello_plugin', reason: 'built first');
@@ -173,7 +173,7 @@ void main() {
     });
 
     // `buildAll` stops at the first app that does not build, whichever it is.
-    test('buildOne does not get to a neighbour that cannot be built', () async {
+    test('an app asked for by name is built without its neighbour', () async {
       deploy('talk');
       File(UfbtPaths.join(app.path, 'application.fam')).writeAsStringSync(
         'App(appid="other", apptype=FlipperAppType.EXTERNAL, '
@@ -184,9 +184,9 @@ void main() {
         'entry_point="hello_main")\n',
       );
 
-      final results = await builder.buildOne(appDir: app, appid: 'hello');
+      final result = await builder.build(appDir: app, appid: 'hello');
 
-      expect(results.single.app?.appid, 'hello');
+      expect(result.app?.appid, 'hello');
     });
 
     test('a gcc that says nothing is thrown on, saying what ran', () async {

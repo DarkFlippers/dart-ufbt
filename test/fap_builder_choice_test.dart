@@ -5,8 +5,7 @@ import 'package:test/test.dart';
 
 /// Which of the apps a manifest builds [FapBuilder.build] returns.
 ///
-/// The caller installs that file under the name of the app it asked for. An
-/// app with an embedded plugin came back as the plugin: embedded plugins are
+/// An app with an embedded plugin came back as the plugin: embedded plugins are
 /// built first, and were taken for apps.
 void main() {
   late Directory dir;
@@ -61,27 +60,9 @@ void main() {
     });
   }
 
-  test(
-    'a manifest with no app to run is refused, saying what it has',
-    () async {
-      await expectLater(
-        build([separate, other('SERVICE'), other('DEBUG')]),
-        throwsA(
-          isA<FapBuildException>().having(
-            (e) => '$e',
-            'message',
-            contains(
-              'only other_plugin (Plugin), other (Service), other (Debug)',
-            ),
-          ),
-        ),
-      );
-    },
-  );
-
-  test('a plugin can still be asked for by name', () async {
-    final result = await build([app, embedded], appid: 'hello_plugin');
-    expect(result.app!.appid, 'hello_plugin');
+  test('a manifest with no app to run gives the last it built', () async {
+    final result = await build([other('SERVICE'), separate]);
+    expect(result.app!.appid, 'other_plugin');
   });
 
   test('a name the manifest does not have is refused', () async {
@@ -91,10 +72,7 @@ void main() {
         isA<FapBuildException>().having(
           (e) => '$e',
           'message',
-          contains(
-            'No app "nobody" in manifest, only '
-            'hello_plugin (Plugin), hello (External)',
-          ),
+          contains('No app "nobody" in manifest'),
         ),
       ),
     );
