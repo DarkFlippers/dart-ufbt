@@ -134,6 +134,11 @@ class FlipperApplication {
       apptype == FlipperAppType.extSettings ||
       apptype == FlipperAppType.plugin;
 
+  /// Whether this is an app for a user to start from the SD card, rather than
+  /// a plugin another app loads. Not a debug app either, which ufbt leaves out
+  /// of a build.
+  bool get isRunnable => isExternal && apptype != FlipperAppType.plugin;
+
   bool get doStrictImportChecks => apptype != FlipperAppType.plugin;
 
   String get artifactExtension =>

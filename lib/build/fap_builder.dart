@@ -86,6 +86,12 @@ class FapBuilder {
     );
   }
 
+  /// Builds the manifest and returns the app called [appid] or, without one,
+  /// the first it has for a user to run - or, when anything in it does not
+  /// build, that failure.
+  ///
+  /// Throws when there is no such app. Nothing else that was built stands in
+  /// for it: the caller installs what this returns as the app it wanted.
   Future<FapBuildResult> build({
     required Directory appDir,
     String? appid,
@@ -94,10 +100,17 @@ class FapBuilder {
     final results = await buildAll(appDir: appDir, outputDir: outputDir);
     final failed = results.where((result) => !result.success);
     if (failed.isNotEmpty) return failed.first;
-    return results.firstWhere(
-      (result) =>
-          appid == null ? result.app!.isExternal : result.app!.appid == appid,
-      orElse: () => results.last,
+    for (final result in results) {
+      final app = result.app!;
+      if (appid == null ? app.isRunnable : app.appid == appid) return result;
+    }
+    final built = results
+        .map((result) => '${result.app!.appid} (${result.app!.apptype.value})')
+        .join(', ');
+    throw FapBuildException(
+      appid == null
+          ? 'No external app in manifest, only $built'
+          : 'No app "$appid" in manifest, only $built',
     );
   }
 
