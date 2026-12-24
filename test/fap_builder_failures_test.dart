@@ -153,6 +153,42 @@ void main() {
       );
     });
 
+    test('an app is what stopped it, when a plugin of its own did', () async {
+      deploy('talk');
+      File(UfbtPaths.join(app.path, 'application.fam')).writeAsStringSync(
+        'App(appid="hello_plugin", apptype=FlipperAppType.PLUGIN, '
+        'entry_point="hello_plugin_ep", requires=["hello"], '
+        'fal_embedded=True)\n',
+        mode: FileMode.append,
+      );
+
+      final result = await builder.build(appDir: app, appid: 'hello');
+
+      expect(result.success, isFalse);
+      expect(result.app?.appid, 'hello_plugin', reason: 'built first');
+      expect(
+        result.failure?.output,
+        contains("unknown type name 'NfcListener'"),
+      );
+    });
+
+    // `buildAll` stops at the first app that does not build, whichever it is.
+    test('an app asked for by name is built without its neighbour', () async {
+      deploy('talk');
+      File(UfbtPaths.join(app.path, 'application.fam')).writeAsStringSync(
+        'App(appid="other", apptype=FlipperAppType.EXTERNAL, '
+        'entry_point="other_main", targets=["f18"])\n'
+        'App(appid="other_plugin", apptype=FlipperAppType.PLUGIN, '
+        'entry_point="other_ep", requires=["other"], fal_embedded=True)\n'
+        'App(appid="hello", apptype=FlipperAppType.EXTERNAL, '
+        'entry_point="hello_main")\n',
+      );
+
+      final result = await builder.build(appDir: app, appid: 'hello');
+
+      expect(result.app?.appid, 'hello');
+    });
+
     test('a gcc that says nothing is thrown on, saying what ran', () async {
       deploy('silent');
 

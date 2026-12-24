@@ -11,7 +11,7 @@ import '../log/logger.dart';
 /// 4.5 it swallows whatever writing an entry throws - a corrupt entry unpacks
 /// "successfully" as an empty file - and on any failure leaves the archive
 /// open, which on Windows keeps it from being deleted until the process
-/// exits. This package's `^4.0.0` still admits those versions. Here the
+/// exits. This package's `>=4.0.0` still admits those versions. Here the
 /// archive is closed however this ends, and so is each file written.
 ///
 /// Yields between entries: this runs on the isolate drawing the progress it

@@ -86,23 +86,35 @@ class FapBuilder {
     );
   }
 
+  /// Builds the app called [appid], after the plugins embedded in it, and
+  /// nothing else the manifest has - or, without an [appid], everything.
+  ///
+  /// Returns that app or, without an [appid], the first a user can run, and the
+  /// last built when there is none. When something does not build, returns that
+  /// failure. Throws when the manifest has no app called [appid], or when the
+  /// SDK or the toolchain is what failed.
   Future<FapBuildResult> build({
     required Directory appDir,
     String? appid,
     Directory? outputDir,
   }) async {
+    if (appid != null) {
+      final results = await buildOne(
+        appDir: appDir,
+        appid: appid,
+        outputDir: outputDir,
+      );
+      return results.last;
+    }
     final results = await buildAll(appDir: appDir, outputDir: outputDir);
-    final failed = results.where((result) => !result.success);
-    if (failed.isNotEmpty) return failed.first;
-    return results.firstWhere(
-      (result) =>
-          appid == null ? result.app!.isExternal : result.app!.appid == appid,
-      orElse: () => results.last,
-    );
+    return results.where((result) => !result.success).firstOrNull ??
+        results.where((result) => result.app!.isRunnable).firstOrNull ??
+        results.last;
   }
 
-  /// Builds every app of the manifest, as fbt does: plugins become `.fal` and
-  /// the ones marked `fal_embedded` are packed into the assets of the app they
+  /// Builds every app of the manifest, whatever its type, where ufbt builds
+  /// only external apps and plugins. As in fbt, plugins become `.fal` and the
+  /// ones marked `fal_embedded` are packed into the assets of the app they
   /// belong to, so they have to be built first.
   Future<List<FapBuildResult>> buildAll({
     required Directory appDir,
@@ -133,6 +145,9 @@ class FapBuilder {
     return results;
   }
 
+  /// Builds the app called [appid], after the plugins embedded in it, and
+  /// nothing else the manifest has. Stops at the first that fails, so the last
+  /// result is the app, or what stopped it.
   Future<List<FapBuildResult>> buildOne({
     required Directory appDir,
     required String appid,
