@@ -6,8 +6,8 @@ import 'package:test/test.dart';
 /// Which of the apps a manifest builds [FapBuilder.build] returns.
 ///
 /// The caller installs that file under the name of the app it asked for. An
-/// app with an embedded plugin came back as the plugin: plugins are built
-/// first, and were taken for apps.
+/// app with an embedded plugin came back as the plugin: embedded plugins are
+/// built first, and were taken for apps.
 void main() {
   late Directory dir;
 
@@ -41,7 +41,6 @@ void main() {
     expect(result.app!.appid, 'hello');
   });
 
-  /// An app of [type] with nothing else to tell it from the one it is beside.
   String other(String type) =>
       'App(appid="other", apptype=FlipperAppType.$type, '
       'entry_point="other_main")';

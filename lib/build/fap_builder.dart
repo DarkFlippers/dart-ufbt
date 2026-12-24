@@ -146,6 +146,9 @@ class FapBuilder {
     return results;
   }
 
+  /// Builds the app called [appid], after the plugins embedded in it, and
+  /// nothing else the manifest has. Stops at the first that fails, so the last
+  /// result is the app, or what stopped it.
   Future<List<FapBuildResult>> buildOne({
     required Directory appDir,
     required String appid,
