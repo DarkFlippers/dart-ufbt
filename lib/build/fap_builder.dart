@@ -32,6 +32,10 @@ class FapBuildResult {
   final FlipperApplication? app;
   final File? fap;
   final File? debugElf;
+
+  /// Symbols the built file imports that the firmware's API lacks or disables.
+  /// Only a plugin has any, since the app that loads it may provide them; any
+  /// other app fails to build.
   final List<String> unresolvedSymbols;
   final String? error;
 

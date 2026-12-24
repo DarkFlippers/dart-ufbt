@@ -130,27 +130,31 @@ void main() {
       File(UfbtPaths.join(bin.path, 'mode')).writeAsStringSync(mode);
     }
 
-    test('buildAll returns the failure whole when gcc says why', () async {
-      deploy('talk');
+    test(
+      'buildAll returns the failure whole when gcc rejects the source',
+      () async {
+        deploy('talk');
 
-      final results = await builder.buildAll(appDir: app);
+        final results = await builder.buildAll(appDir: app);
 
-      final failure = results.single.failure;
-      expect(results.single.success, isFalse);
-      expect(failure, isNot(isA<FapEnvironmentException>()));
-      expect(failure?.output, contains("unknown type name 'NfcListener'"));
-      expect(failure?.diagnostics, contains('arm-none-eabi-gcc'));
-    });
+        final failure = results.single.failure;
+        expect(results.single.success, isFalse);
+        expect(failure, isNot(isA<FapEnvironmentException>()));
+        expect(failure?.output, contains("unknown type name 'NfcListener'"));
+        expect(failure?.diagnostics, contains('arm-none-eabi-gcc'));
+        // The only record of it: a caller that gets a failure logs nothing.
+        expect(errors.single.message, failure?.reported);
+      },
+    );
 
     test('buildOne does the same', () async {
       deploy('talk');
 
       final results = await builder.buildOne(appDir: app, appid: 'hello');
 
-      expect(
-        results.single.failure?.output,
-        contains("unknown type name 'NfcListener'"),
-      );
+      final failure = results.single.failure;
+      expect(failure?.output, contains("unknown type name 'NfcListener'"));
+      expect(errors.single.message, failure?.reported);
     });
 
     test('an app is what stopped it, when a plugin of its own did', () async {

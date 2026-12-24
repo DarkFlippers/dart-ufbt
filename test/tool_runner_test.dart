@@ -20,6 +20,9 @@ void main(List<String> args) {
       exitCode = 1;
     case 'silent':
       exitCode = int.parse(args[1]);
+    case 'say':
+      stderr.write(File(args[1]).readAsStringSync());
+      exitCode = 1;
     case 'talk':
       stderr.writeln('app.c:12:5: error: unknown type name');
       exitCode = 1;
@@ -52,6 +55,14 @@ void main() {
     workingDirectory: workingDirectory,
   );
 
+  /// A tool that fails printing [text], which reaches it in a file: the
+  /// command line is part of what a failure reports.
+  Future<String> say(String text) {
+    final said = File('${temp.path}${Platform.pathSeparator}said.txt')
+      ..writeAsStringSync(text);
+    return run('say', [said.path]);
+  }
+
   group('a tool runs', () {
     // The whole reason for the environment: on Windows the compiler gcc
     // spawns loads a DLL that only the toolchain's bin holds. Compared whole
@@ -83,7 +94,8 @@ void main() {
 
   group('a tool that fails', () {
     test('without a word is this computer, not the app', () async {
-      // What gcc does when cc1 cannot start: exit non-zero, print nothing.
+      // What gcc does on Windows when cc1 starts and cannot load its DLL: exit
+      // non-zero, print nothing.
       // gcc's code is 1; another one shows the message carries the real one.
       final failure = run('silent', ['3'], temp.path);
 
@@ -107,6 +119,93 @@ void main() {
               ),
         ),
       );
+    });
+
+    // Captured from the toolchain with a part of it removed, except for the
+    // `dyld` and `GLIBC_2.34` lines, which are worded as in the loaders' source.
+    group('saying a part of the toolchain does not run is this computer:', () {
+      for (final said in [
+        "arm-none-eabi-gcc.exe: fatal error: cannot execute 'cc1': "
+            'CreateProcess: No such file or directory\r\n'
+            'compilation terminated.\r\n',
+        "arm-none-eabi-g++: fatal error: cannot execute 'cc1plus': "
+            'execvp: No such file or directory\ncompilation terminated.\n',
+        "collect2: fatal error: cannot find 'ld'\ncompilation terminated.\n",
+        '/opt/my tools/libexec/gcc/arm-none-eabi/12.3.1/cc1: error while '
+            'loading shared libraries: libz.so.1: cannot open shared object '
+            'file: No such file or directory\n',
+        '/opt/bin/arm-none-eabi-gcc: /lib/x86_64-linux-gnu/libc.so.6: version '
+            "`GLIBC_2.34' not found (required by /opt/bin/arm-none-eabi-gcc)\n",
+        'dyld[712]: Library not loaded: /usr/lib/libz.1.dylib\n'
+            '  Referenced from: <0000> /opt/cc1\n',
+        'dyld: Library not loaded: /usr/lib/libz.1.dylib\n',
+        'dyld[712]: Symbol not found: _foo\n  Referenced from: <0000> /opt/cc1\n',
+      ]) {
+        final line = said.split(RegExp(r'\r?\n')).first;
+        test(line, () async {
+          await expectLater(
+            // Under what a compiler can have printed before it.
+            say('hello.c:3:1: warning: unused\n$said'),
+            throwsA(
+              isA<FapEnvironmentException>()
+                  // That one is for a failure nobody can explain.
+                  .having((e) => e is FapToolchainException, 'silent', isFalse)
+                  .having((e) => e.output, 'output', contains(line))
+                  .having(
+                    (e) => e.reported,
+                    'reported',
+                    allOf(
+                      contains('it said: $line\n'),
+                      isNot(contains('hello.c')),
+                    ),
+                  ),
+            ),
+          );
+        });
+      }
+    });
+
+    group('saying something close to it is not:', () {
+      for (final said in [
+        'cc1: fatal error: hello.c: No such file or directory',
+        'hello.c:1:10: fatal error: furi_hal.h: No such file or directory',
+        "arm-none-eabi-gcc: error: unrecognized command-line option '-fnope'",
+        '/opt/arm-none-eabi/bin/ld: cannot find -lfoo: No such file or '
+            'directory\ncollect2: error: ld returned 1 exit status',
+        // gcc shows the line it rejects, and `#error` is the app's to word.
+        "hello.c:3:2: error: #error cannot execute 'cc1'\n"
+            "    3 | #error gcc: fatal error: cannot execute 'cc1'",
+        'hello.c:3:2: error: #error x: error while loading shared libraries: y',
+        'hello.c:9:3: error: expected expression\n'
+            '    9 |   puts("x: error while loading shared libraries: y"',
+        'hello.c:12001:2: error: expected expression\n'
+            '12001 | #error x: error while loading shared libraries: y',
+        "hello.c:3:2: error: #error a: b: version `1' not found (required by c",
+        "hello.c:12001:2: error: expected expression\n"
+            "12001 | #error a: b: version `1' not found (required by c",
+        "a: b: version `1\n2' not found (required by c",
+        // With `DYLD_PRINT_LIBRARIES` set.
+        'dyld[123]: <8A2B> /usr/lib/libz.1.dylib\nhello.c:9: error: no',
+        // Another build may have the memory, or the room.
+        'arm-none-eabi-gcc: fatal error: Killed signal terminated program cc1',
+        'hello.c:9:1: fatal error: error writing to /tmp/a.s: No space left '
+            'on device',
+      ]) {
+        test(said.split('\n').first, () async {
+          await expectLater(
+            say(said),
+            throwsA(
+              isA<FapBuildException>()
+                  .having((e) => e.output, 'output', said)
+                  .having(
+                    (e) => e,
+                    'type',
+                    isNot(isA<FapEnvironmentException>()),
+                  ),
+            ),
+          );
+        });
+      }
     });
 
     test('to start is this computer too, in a line without its argv', () async {
@@ -154,7 +253,7 @@ void main() {
       );
     });
 
-    test('saying why is the app, and keeps what it said', () async {
+    test('rejecting the source is the app, and keeps what it said', () async {
       final failure = run('talk');
 
       await expectLater(
