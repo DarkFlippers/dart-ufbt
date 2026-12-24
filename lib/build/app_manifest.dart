@@ -135,8 +135,9 @@ class FlipperApplication {
       apptype == FlipperAppType.plugin;
 
   /// Whether this is an app for a user to start from the SD card, rather than
-  /// a plugin another app loads. Not a debug app either, which ufbt leaves out
-  /// of a build.
+  /// a plugin another app loads. Not a debug app either: ufbt does not build
+  /// those, and `FapBuilder.buildAll`, which does, must not take one for the
+  /// app.
   bool get isRunnable => isExternal && apptype != FlipperAppType.plugin;
 
   bool get doStrictImportChecks => apptype != FlipperAppType.plugin;

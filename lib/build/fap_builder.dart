@@ -91,7 +91,8 @@ class FapBuilder {
   ///
   /// Returns that app or, without an [appid], the first a user can run, and the
   /// last built when there is none. When something does not build, returns that
-  /// failure.
+  /// failure. Throws when the manifest has no app called [appid], or when the
+  /// SDK or the toolchain is what failed.
   Future<FapBuildResult> build({
     required Directory appDir,
     String? appid,
@@ -111,8 +112,9 @@ class FapBuilder {
         results.last;
   }
 
-  /// Builds every app of the manifest, as fbt does: plugins become `.fal` and
-  /// the ones marked `fal_embedded` are packed into the assets of the app they
+  /// Builds every app of the manifest, whatever its type, where ufbt builds
+  /// only external apps and plugins. As in fbt, plugins become `.fal` and the
+  /// ones marked `fal_embedded` are packed into the assets of the app they
   /// belong to, so they have to be built first.
   Future<List<FapBuildResult>> buildAll({
     required Directory appDir,

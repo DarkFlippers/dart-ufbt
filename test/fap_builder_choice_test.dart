@@ -65,6 +65,11 @@ void main() {
     expect(result.app!.appid, 'other_plugin');
   });
 
+  test('one asked for by name is it, and not the plugin before it', () async {
+    final result = await build([app, embedded], appid: 'hello');
+    expect(result.app!.appid, 'hello');
+  });
+
   test('a name the manifest does not have is refused', () async {
     await expectLater(
       build([app, embedded], appid: 'nobody'),
@@ -99,6 +104,23 @@ class _BuiltAlready extends FapBuilder {
         ...apps.where((app) => !app.falEmbedded),
       ])
         FapBuildResult(success: true, app: app),
+    ];
+  }
+
+  @override
+  Future<List<FapBuildResult>> buildOne({
+    required Directory appDir,
+    required String appid,
+    Directory? outputDir,
+  }) async {
+    final all = await buildAll(appDir: appDir);
+    // The real one refuses a name it does not find before it needs a toolchain.
+    if (!all.any((result) => result.app!.appid == appid)) {
+      return super.buildOne(appDir: appDir, appid: appid);
+    }
+    return [
+      for (final result in all)
+        if (result.app!.falEmbedded || result.app!.appid == appid) result,
     ];
   }
 }

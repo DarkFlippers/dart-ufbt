@@ -32,6 +32,19 @@ List<int> zipOf(Map<String, String> files) =>
 List<int> tarGzOf(Map<String, String> files) =>
     GZipEncoder().encodeBytes(TarEncoder().encodeBytes(archiveWith(files)));
 
+/// A fetcher with no network.
+class _Offline extends UfbtFileFetcher {
+  _Offline({required super.logger});
+
+  @override
+  Future<File> fetchFile(
+    String url,
+    Directory downloadDir, {
+    String progressTitle = '',
+    bool usePartFile = false,
+  }) async => throw const SocketException('no route to host');
+}
+
 void main() {
   late Directory base;
   late UfbtPaths paths;
@@ -120,6 +133,22 @@ void main() {
     /// [files] as the toolchain's own archive format here.
     List<int> archiveOf(Map<String, String> files) =>
         Platform.isWindows ? zipOf(files) : tarGzOf(files);
+
+    test('says why its archive did not download', () async {
+      final offline = _Offline(logger: logger);
+      addTearDown(offline.close);
+      deployer = UfbtToolchainDeployer(
+        logger: logger,
+        paths: paths,
+        fetcher: offline,
+      );
+
+      expect(await deployer.deploy(), isFalse);
+
+      expect(errors(), [
+        allOf(startsWith('Failed to download '), contains('no route to host')),
+      ]);
+    });
 
     test('says why its archive did not unpack', () async {
       // A file the unpack cannot write, since a folder holds its place: a
