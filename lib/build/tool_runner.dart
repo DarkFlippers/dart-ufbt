@@ -10,19 +10,20 @@ class FapBuildException implements Exception {
   final String message;
 
   /// What ran or was to run, for whoever reads the report: the working
-  /// directory and the command line, under a line saying the tool printed
-  /// nothing when it did not. Null when no tool's failure produced it: this
-  /// library refused the app - an unsupported target, the strict import
-  /// check - or found the SDK or a toolchain binary missing. Kept out of
-  /// [toString] because a compile carries kilobytes of argv; [reported] is
-  /// the form for a log.
+  /// directory and the command line, under a line saying that the tool printed
+  /// nothing or quoting the one that says its toolchain is broken. Null when no
+  /// tool's failure produced it: this library refused the app - an unsupported
+  /// target, the strict import check - or found the SDK or a toolchain binary
+  /// missing. Kept out of [toString] because a compile carries kilobytes of
+  /// argv; [reported] is the form for a log.
   final String? diagnostics;
 
   /// What the tool printed before it failed, all of its stdout and then all of
   /// its stderr: for a compiler, the errors that say why. Null when it printed
   /// nothing, or when no tool ran.
   ///
-  /// Not part of [reported]. It quotes the source being compiled, and a log
+  /// Not part of [reported], but for the line in which a tool says that its
+  /// toolchain is broken. The rest quotes the source being compiled, and a log
   /// may leave the machine - a caller shows it to the person who asked for the
   /// build, who can pass it on. [runTool] does echo it to the logger, through
   /// [UfbtLogger.raw]: console text with no level, which a caller that keeps
@@ -41,24 +42,28 @@ class FapBuildException implements Exception {
 /// cannot do it, as opposed to an app that fails to build: the caller may run
 /// the same build somewhere else.
 class FapEnvironmentException extends FapBuildException {
-  const FapEnvironmentException(super.message, {super.diagnostics});
+  const FapEnvironmentException(
+    super.message, {
+    super.diagnostics,
+    super.output,
+  });
 }
 
 /// A toolchain binary that is there and did not work, without saying why: it
 /// would not start, or it ran and exited non-zero printing nothing.
 ///
-/// The other environment failures this library throws are an SDK or a binary
-/// that is not there. It is not every broken toolchain: one that fails and
-/// says so - gcc's "cannot execute 'cc1'" - comes back as a plain
-/// [FapBuildException] with its [output].
+/// The other environment failures this library throws say what is wrong: an SDK
+/// or a binary that is not there, or a tool's own words for a broken toolchain,
+/// such as gcc's "cannot execute 'cc1'", which its [output] then holds.
 class FapToolchainException extends FapEnvironmentException {
   const FapToolchainException(super.message, {super.diagnostics});
 }
 
 /// Runs a toolchain binary and answers its stdout, throwing when it exits
-/// non-zero: [FapBuildException] with what it printed, or
-/// [FapToolchainException] when it printed nothing at all - or could not be
-/// started, built for another machine or blocked.
+/// non-zero: [FapBuildException] with what it printed,
+/// [FapEnvironmentException] when that says the toolchain is broken, or
+/// [FapToolchainException] when it is nothing at all - or when the binary could
+/// not be started, built for another machine or blocked.
 ///
 /// [executable] has to live in the toolchain's `bin`: that directory is the
 /// one put first on PATH, see [toolEnvironment].
@@ -116,16 +121,53 @@ Future<String> runTool(
 
   final message =
       '$name failed with exit code ${describeExitCode(result.exitCode)}';
+  // In the diagnostics too: a log keeps those, and not the output. The line
+  // names a part of the toolchain and none of the app's source.
+  final broken = _toolchainBroken.firstMatch(output)?[0];
   final diagnostics = [
     if (output.isEmpty) 'it wrote nothing to stdout or stderr',
+    if (broken != null) 'it said: $broken',
     where(),
     command,
   ].join('\n');
   if (output.isEmpty) {
     throw FapToolchainException(message, diagnostics: diagnostics);
   }
+  if (broken != null) {
+    throw FapEnvironmentException(
+      message,
+      diagnostics: diagnostics,
+      output: output,
+    );
+  }
   throw FapBuildException(message, diagnostics: diagnostics, output: output);
 }
+
+/// The line that says a part of the toolchain is missing or does not run -
+/// removed by an antivirus, say, or short of a library this computer does not
+/// have:
+///
+///  * gcc that cannot start its compiler, `cannot execute 'cc1': `, and
+///    collect2 that finds no linker, `cannot find 'ld'`. The toolchain is built
+///    without translations, so these are its only words;
+///  * the Linux loader, `error while loading shared libraries: ` and
+///    ``version `GLIBC_2.34' not found (required by ``;
+///  * the macOS one, `dyld[123]: Library not loaded: ` and `Symbol not found: `.
+///
+/// Matched from the start of its line, with at most the names of the program
+/// and a library before it, because gcc repeats the source it rejects - under a
+/// `|`, and from line 10000 on without an indent.
+///
+/// A full disk and a compiler killed for want of memory are left out, though
+/// the app is not at fault: the next build may go through, and a caller may
+/// stop using the toolchain over a line that matches.
+final _toolchainBroken = RegExp(
+  r"^(?:[\w.+-]+: fatal error: cannot (?:execute|find) '.+"
+  r'|\S[^:|\n]*: error while loading shared libraries: .+'
+  r"|\S[^:|\n]*: [^:\n]+: version `[^'\n]+' not found \(required by .+"
+  r'|dyld(?:\[\d+\])?: (?:Library not loaded|Symbol not found): .+)',
+  multiLine: true,
+);
 
 /// How a tool's output is read. gcc repeats the source line it complains
 /// about, bytes and all, and a source file need not be UTF-8: the default

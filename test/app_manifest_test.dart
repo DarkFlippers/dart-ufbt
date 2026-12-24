@@ -39,6 +39,25 @@ void main() {
     }
   }
 
+  // The app that loads a plugin may provide it. `FapBuilder` refuses any other
+  // app that does, as it would not start.
+  test('only a plugin may import what the firmware does not have', () {
+    final dir = Directory.systemTemp.createTempSync('app_manifest');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File(UfbtPaths.join(dir.path, 'application.fam')).writeAsStringSync(
+      'App(appid="game", apptype=FlipperAppType.EXTERNAL)\n'
+      'App(appid="level", apptype=FlipperAppType.PLUGIN, requires=["game"])\n',
+    );
+
+    expect(
+      {
+        for (final app in FlipperApplication.loadManifest(dir))
+          app.appid: app.doStrictImportChecks,
+      },
+      {'game': true, 'level': false},
+    );
+  });
+
   test('a refusal says where to look', () {
     void refused(String name, String where) =>
         expect(() => load(name), _refuses(where));
