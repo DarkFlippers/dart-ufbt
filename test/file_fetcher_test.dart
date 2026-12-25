@@ -137,24 +137,27 @@ void main() {
       // A directory where the download wants to put its file. The open fails
       // rather than a write, which has a test of its own below.
       Directory('${base.path}${sep}sdk.zip').createSync();
+      final single = UfbtFileFetcher(
+        logger: logger,
+        client: HttpClient()..maxConnectionsPerHost = 1,
+      );
+      addTearDown(single.close);
 
       await expectLater(
-        fetcher
+        single
             .fetchFile(url('sdk.zip'), base)
             .timeout(const Duration(seconds: 10)),
         throwsA(isA<FileSystemException>()),
       );
       expect(progress.last.state, UfbtProgressState.failed);
       // Nothing was read: the file is opened before the response is listened
-      // to, so `fetchFile` has to release the response itself. The server
-      // sees that as a connection less.
+      // to, so `fetchFile` has to release the response itself. This fetcher
+      // may hold one connection, so the next download waits for that for good
+      // if it did not.
       expect(progress.last.current, 0);
-      final waited = Stopwatch()..start();
-      while (server.connectionsInfo().total > 0 &&
-          waited.elapsed.inSeconds < 5) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      expect(server.connectionsInfo().total, 0);
+      await single
+          .fetchFile(url('other.zip'), base)
+          .timeout(const Duration(seconds: 10));
     });
 
     test('rejects without reporting finished when the rename fails', () async {
