@@ -161,9 +161,10 @@ class FapBuilder {
     Directory outputDir,
     List<FlipperApplication> manifest,
   ) async {
-    // An app packs all that is in this folder, and a plugin that was renamed or
-    // removed since the last build would still be there. Cleared before anything
-    // is built: by the time an app is, its plugins are in there.
+    // An app packs all that is in its [_packedAssetsDir], so a plugin that was
+    // renamed or removed since the last build would be packed too. Cleared
+    // before the first build, as plugins are put there before their app is
+    // built.
     for (final app in ordered) {
       final assets = _packedAssetsDir(app.appid);
       if (assets.existsSync()) assets.deleteSync(recursive: true);
@@ -190,8 +191,8 @@ class FapBuilder {
   Directory _workDir(String appid) =>
       Directory(UfbtPaths.join(paths.stateDir.path, 'build', appid));
 
-  /// What the app called [appid] packs beside its own file assets: the plugins
-  /// embedded in it, in `plugins`.
+  /// What the app called [appid] packs beside its own file assets, when it has
+  /// embedded plugins. They are in `plugins`.
   Directory _packedAssetsDir(String appid) =>
       Directory(UfbtPaths.join(_workDir(appid).path, 'assets'));
 

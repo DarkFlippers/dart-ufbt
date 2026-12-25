@@ -85,43 +85,48 @@ void main() {
     );
   }
 
-  test('each app of a manifest with two has only its own', () async {
-    Future<Map<String, List<String>>> build(String plugin) async {
-      manifest({
-        'hello': ['hello_$plugin'],
-        'other': ['other_$plugin'],
-      });
-      final results = await builder.buildAll(appDir: source);
-      return {
-        for (final result in results)
-          if (result.app!.isRunnable) result.app!.appid: carried(result),
-      };
-    }
+  test(
+    'each of two apps in a manifest has only the plugins it has now',
+    () async {
+      Future<Map<String, List<String>>> build(String plugin) async {
+        manifest({
+          'hello': ['hello_$plugin'],
+          'other': ['other_$plugin'],
+        });
+        final results = await builder.buildAll(appDir: source);
+        return {
+          for (final result in results)
+            if (!result.success || result.app!.isRunnable)
+              result.app!.appid: carried(result),
+        };
+      }
 
-    expect(await build('old'), {
-      'hello': ['hello_old'],
-      'other': ['other_old'],
-    });
-    expect(await build('new'), {
-      'hello': ['hello_new'],
-      'other': ['other_new'],
-    });
-  });
+      expect(await build('old'), {
+        'hello': ['hello_old'],
+        'other': ['other_old'],
+      });
+      expect(await build('new'), {
+        'hello': ['hello_new'],
+        'other': ['other_new'],
+      });
+    },
+  );
 
   // Clearing the folder after a build would pass the tests above, and leave
   // what earlier versions of this package put there.
-  test('a plugin an earlier version of the builder left is left out', () async {
+  test('what an earlier version of the builder left is not packed', () async {
     manifest({
       'hello': ['plugin'],
     });
-    await builder.build(appDir: source);
-    final [plugin] = home
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((file) => file.parent.path.endsWith('plugins'))
-        .toList();
-    plugin.copySync(UfbtPaths.join(plugin.parent.path, 'left.fal'));
+    for (final left in ['plugins/left.fal', 'left.o']) {
+      File('${home.path}/build/hello/assets/$left').createSync(recursive: true);
+    }
 
-    expect(carried(await builder.build(appDir: source)), ['plugin']);
+    final result = await builder.build(appDir: source);
+    expect(carried(result), ['plugin']);
+    expect(
+      latin1.decode(result.fap!.readAsBytesSync()),
+      isNot(contains('left')),
+    );
   });
 }

@@ -38,7 +38,8 @@ class FakeToolchain {
   /// Deploys the SDK and the tools into [home]. In [mode] `talk` they fail with
   /// a compile error, in `silent` without a word, and in `work` they succeed.
   /// What they build then is an empty ELF with the bytes of each added section
-  /// after it: it can be searched for text, but has no section to look up.
+  /// after it: a test can search it for text, but cannot look up an added
+  /// section by name.
   void deploy(Directory home, String mode) {
     final paths = UfbtPaths(home: home.path);
     final sdk = paths.currentSdkDir.path;
