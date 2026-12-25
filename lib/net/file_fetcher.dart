@@ -52,18 +52,24 @@ class UfbtFileFetcher {
       total: total > 0 ? total : null,
     );
 
-    var opened = false;
     try {
-      // **The file is held here rather than behind an `openWrite` sink.** On
-      // a body that ends early dart:io starts closing the file of a sink,
-      // does not wait for it, and reports the error; `close()` on that sink
-      // then answers `File closed` at once. The delete below could so come
-      // before the close, and Windows does not delete a file that is open:
-      // the partial file stayed. Every call on this one is awaited, so each
-      // failure also reaches the `catch` below, a full disk included.
-      // Sentry QUNLEASHED-2E.
-      final output = await sink.open(mode: FileMode.write);
-      opened = true;
+      // **Not an `openWrite` sink.** When a body ends early or a write fails,
+      // dart:io starts closing the sink's file, does not wait for it, and
+      // reports the error; `close()` on the sink then answers `File closed`
+      // at once. So the delete below could run while the file was open, which
+      // Windows refuses, and the partial file stayed. Here every call is
+      // awaited: the file is closed first, and a failed write, a full disk
+      // included, reaches the `catch` below. Sentry QUNLEASHED-2E.
+      final RandomAccessFile output;
+      try {
+        output = await sink.open(mode: FileMode.write);
+      } catch (_) {
+        // Nothing listens to the response yet, so nothing else would release
+        // its socket. Cancelled rather than drained: draining would pull a
+        // whole SDK zip over the wire for nothing.
+        await response.listen(null).cancel();
+        rethrow;
+      }
       try {
         await for (final chunk in response) {
           await output.writeFrom(chunk);
@@ -86,20 +92,6 @@ class UfbtFileFetcher {
         sink.renameSync(target.path);
       }
     } catch (e) {
-      // **The response, when nothing ever read it.** A target that cannot be
-      // opened leaves the response with no listener at all and its socket
-      // never released. Cancelled rather than drained: draining would pull a
-      // whole SDK zip over the wire for nothing. Once the file is open the
-      // loop above has listened, and leaving it cancels.
-      if (!opened) {
-        try {
-          await response.listen(null).cancel();
-        } catch (releaseError) {
-          logger.debug(
-            'Could not release the response for $url: $releaseError',
-          );
-        }
-      }
       // **The partial file goes**, whichever side failed: a truncated body
       // and a truncated write leave the same unusable prefix, and nothing
       // resumes a download - `usePartFile` is about not leaving a half file
@@ -109,12 +101,8 @@ class UfbtFileFetcher {
       try {
         if (sink.existsSync()) sink.deleteSync();
       } catch (deleteError) {
-        // `warning`, not `debug` like the step above it: that one is about a
-        // socket, while a prefix that survives is the input to the next run.
-        // Under the real name it is worse than noise - the toolchain deployer
-        // gates its download on `archiveFile.existsSync()` and would hand a
-        // truncated archive to the unpacker. The same event is a warning in
-        // `DirectorySwap`.
+        // `warning`, not `debug`: a prefix that survives is as large as what
+        // had arrived. The same event is a warning in `DirectorySwap`.
         logger.warning('Could not remove ${sink.path}: $deleteError');
       }
       task.fail(message: '$e');

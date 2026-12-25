@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:dartufbt/log/log_event.dart';
@@ -16,13 +15,10 @@ final List<int> body = List<int>.generate(64 * 1024, (i) => i % 251);
 /// How many pieces the server sends the body in, and how long it waits
 /// between them.
 ///
-/// **Load-bearing for 'rejects when the file cannot be opened'.** That failure
-/// needs the write to fail while the fetcher is still waiting on the socket,
-/// which is what a real download does: served in one piece, the fetcher's
-/// loop is over before the first write has been attempted, dart:io can still
-/// route the error, and the old code passed every test in this file. Measured
-/// - at `bodyChunks = 1` and `chunkGap = Duration.zero` the pre-fix loop is
-/// green here.
+/// **Load-bearing for 'rejects when the file cannot be opened'.** `fetchFile`
+/// once gave each chunk to `IOSink.add`, and hung only if the file failed
+/// while the body was still arriving, which is what a real download does. At
+/// `bodyChunks = 1` and `chunkGap = Duration.zero` that version passes it.
 const int bodyChunks = 8;
 const Duration chunkGap = Duration(milliseconds: 15);
 
@@ -94,12 +90,11 @@ void main() {
 
     // **The byte count, which the terminal event cannot show.** `finish()`
     // reports `total` when there is one, so `progress.last.current` is the
-    // content length whether or not a single byte was ever counted - and the
-    // counting moved into a `map` over the response, which is exactly the
-    // wrapper a later edit drops. A last `running` event carrying the whole
-    // body is what says it survived: the throttle lets a full fraction
-    // through whatever the interval, so that event always fires, while which
-    // intermediate ones do is a matter of timing and not asserted.
+    // content length whether or not a single byte was ever counted. A last
+    // `running` event carrying the whole body is what says they were: the
+    // throttle lets a full fraction through whatever the interval, so that
+    // event always fires, while which intermediate ones do is a matter of
+    // timing and not asserted.
     expect(
       progress
           .where((p) => p.state == UfbtProgressState.running)
@@ -124,8 +119,9 @@ void main() {
   });
 
   group('a download that cannot succeed', () {
-    // **The regression test for both halves of the bug.** `IOSink.add` takes
-    // no answer back from the file, so dart:io reported the failure by
+    // **The regression test for a download that crashed and never returned.**
+    // `fetchFile` used to give each chunk to `IOSink.add`, which takes no
+    // answer back from the file, so dart:io reported the failure by
     // completing the sink's `done` - and a `done` nobody listens to is an
     // uncaught asynchronous error, which is how a full `~/.ufbt` filed a
     // crash report. The loop then kept adding to a sink whose reader was
@@ -134,7 +130,7 @@ void main() {
     //
     // The timeout is what catches the second half; `package:test` fails a
     // test on an error reaching its zone, so the first needs nothing
-    // asserted. Measured against the pre-fix loop: this test fails with the
+    // asserted. Measured against that loop: this test fails with the
     // uncaught `PathAccessException` **and** a `TimeoutException`.
     // Sentry QUNLEASHED-2E.
     test('rejects when the file cannot be opened', () async {
@@ -150,8 +146,15 @@ void main() {
       );
       expect(progress.last.state, UfbtProgressState.failed);
       // Nothing was read: the file is opened before the response is listened
-      // to, which is what the response needs releasing for.
+      // to, so `fetchFile` has to release the response itself. The server
+      // sees that as a connection less.
       expect(progress.last.current, 0);
+      final waited = Stopwatch()..start();
+      while (server.connectionsInfo().total > 0 &&
+          waited.elapsed.inSeconds < 5) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(server.connectionsInfo().total, 0);
     });
 
     test('rejects without reporting finished when the rename fails', () async {
@@ -172,11 +175,8 @@ void main() {
       expect(File('${base.path}${sep}sdk.zip.part').existsSync(), isFalse);
     });
 
-    // The read side, and the cleanup. This one never touches the chunked
-    // path - it is served and hung up on directly - and the old code rejected
-    // it promptly, so what these pin is that the body's own error reaches the
-    // caller rather than the `File closed` the cleanup close throws, and that
-    // the bytes which did land do not survive.
+    // The read side. The server hangs up part way: the body's own error has
+    // to reach the caller, and the bytes which did land must not survive.
     for (final usePartFile in [true, false]) {
       test('rejects and keeps nothing when the body ends early '
           '(usePartFile: $usePartFile)', () async {
@@ -199,30 +199,25 @@ void main() {
       });
     }
 
-    // A full disk is not arrangeable, so the write is made to fail. By then
-    // the response is being read, and the server is still sending.
+    // A full disk is not arrangeable, so the write is made to fail. Unlike
+    // the failed open above, this leaves a file to close and delete, and a
+    // response to stop reading while the server still sends.
     test('rejects and keeps nothing when a write fails part way', () async {
-      final calls = <String>[];
+      final file = _WatchedFile(File('${base.path}${sep}sdk.zip'), full: true);
 
       await expectLater(
         IOOverrides.runZoned(
           () => fetcher
               .fetchFile(url('sdk.zip'), base)
               .timeout(const Duration(seconds: 10)),
-          createFile: (path) => _WatchedFile(path, calls, writesBeforeFull: 1),
+          createFile: (_) => file,
         ),
-        throwsA(
-          isA<FileSystemException>().having(
-            (e) => e.message,
-            'message',
-            _diskFull,
-          ),
-        ),
+        throwsA(same(_diskFull)),
       );
 
-      expect(calls, ['closed', 'deleted']);
+      expect(file.calls, ['closed', 'deleted']);
+      expect(file.existsSync(), isFalse);
       expect(progress.last.state, UfbtProgressState.failed);
-      expect(File('${base.path}${sep}sdk.zip').existsSync(), isFalse);
     });
 
     // Windows does not delete a file that is still open, so there a delete
@@ -231,42 +226,47 @@ void main() {
     // the delete to overtake it. The order is asserted rather than the file
     // being gone, because elsewhere an open file can be deleted.
     test('deletes the partial file only after it is closed', () async {
-      final calls = <String>[];
+      final file = _WatchedFile(File('${base.path}${sep}sdk.zip'));
 
       await expectLater(
         IOOverrides.runZoned(
           () => fetcher
               .fetchFile(url('sdk-$truncatedMarker.zip'), base)
               .timeout(const Duration(seconds: 10)),
-          createFile: (path) => _WatchedFile(path, calls),
+          createFile: (_) => file,
         ),
         throwsA(isA<HttpException>()),
       );
 
-      expect(calls, ['closed', 'deleted']);
+      expect(file.calls, ['closed', 'deleted']);
     });
   });
 }
 
-const String _diskFull = 'No space left on device';
+const _diskFull = FileSystemException(
+  'writeFrom failed',
+  '',
+  OSError('No space left on device', 28),
+);
 
-/// A real file that takes a while to close, notes in [calls] when it has been
-/// closed and when it is deleted, and fails the write that comes after
-/// [writesBeforeFull] others.
+/// A real file that notes in [calls] when it has been closed and when it is
+/// deleted. With [full], a write takes one byte and then fails.
+///
+/// It has no `openWrite`: going back to one fails with a `NoSuchMethodError`
+/// here, not on the order.
 class _WatchedFile implements File {
-  _WatchedFile(this.path, this.calls, {this.writesBeforeFull})
-    // Outside the zone that makes every `File` one of these.
-    : _file = Zone.root.run(() => File(path));
+  _WatchedFile(this._file, {this.full = false});
+
+  final File _file;
+  final bool full;
+  final List<String> calls = [];
 
   @override
-  final String path;
-  final List<String> calls;
-  final int? writesBeforeFull;
-  final File _file;
+  String get path => _file.path;
 
   @override
   Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async =>
-      _WatchedHandle(await _file.open(mode: mode), calls, writesBeforeFull);
+      _WatchedHandle(await _file.open(mode: mode), this);
 
   @override
   bool existsSync() => _file.existsSync();
@@ -282,12 +282,10 @@ class _WatchedFile implements File {
 }
 
 class _WatchedHandle implements RandomAccessFile {
-  _WatchedHandle(this._handle, this.calls, this.writesBeforeFull);
+  _WatchedHandle(this._handle, this._owner);
 
   final RandomAccessFile _handle;
-  final List<String> calls;
-  final int? writesBeforeFull;
-  int _writes = 0;
+  final _WatchedFile _owner;
 
   @override
   Future<RandomAccessFile> writeFrom(
@@ -295,8 +293,9 @@ class _WatchedHandle implements RandomAccessFile {
     int start = 0,
     int? end,
   ]) async {
-    if (_writes++ == writesBeforeFull) {
-      throw const FileSystemException(_diskFull);
+    if (_owner.full) {
+      await _handle.writeFrom(buffer, start, start + 1);
+      throw _diskFull;
     }
     await _handle.writeFrom(buffer, start, end);
     return this;
@@ -304,9 +303,8 @@ class _WatchedHandle implements RandomAccessFile {
 
   @override
   Future<void> close() async {
-    await Future<void>.delayed(const Duration(milliseconds: 50));
     await _handle.close();
-    calls.add('closed');
+    _owner.calls.add('closed');
   }
 
   @override
