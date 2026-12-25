@@ -131,22 +131,7 @@ class FapBuilder {
     final out = outputDir ?? Directory('${appDir.path}/dist');
     final embedded = apps.where(_isEmbeddedPlugin).toList();
     final ordered = [...embedded, ...apps.where((a) => !_isEmbeddedPlugin(a))];
-
-    final results = <FapBuildResult>[];
-    for (final app in ordered) {
-      try {
-        results.add(await _buildApp(app, out, apps));
-      } on FapEnvironmentException {
-        rethrow;
-      } on FapBuildException catch (e) {
-        logger.error(e.reported);
-        results.add(
-          FapBuildResult(success: false, app: app, error: '$e', failure: e),
-        );
-        break;
-      }
-    }
-    return results;
+    return _buildInOrder(ordered, out, apps);
   }
 
   /// Builds the app called [appid], after the plugins embedded in it, and
@@ -166,22 +151,52 @@ class FapBuilder {
     final embedded = apps.where(
       (plugin) => _isEmbeddedPlugin(plugin) && plugin.requires.contains(appid),
     );
+    return _buildInOrder([...embedded, app], out, apps);
+  }
+
+  /// Builds [ordered], which has the plugins embedded in an app before that
+  /// app, and stops at the first that fails.
+  Future<List<FapBuildResult>> _buildInOrder(
+    List<FlipperApplication> ordered,
+    Directory outputDir,
+    List<FlipperApplication> manifest,
+  ) async {
+    // All that is in it gets packed, and a plugin that was renamed or removed
+    // since the last build would still be there.
+    for (final app in ordered) {
+      final plugins = _embeddedPluginsDir(app.appid);
+      if (plugins.existsSync()) plugins.deleteSync(recursive: true);
+    }
+
     final results = <FapBuildResult>[];
-    for (final item in [...embedded, app]) {
+    for (final app in ordered) {
       try {
-        results.add(await _buildApp(item, out, apps));
+        results.add(await _buildApp(app, outputDir, manifest));
       } on FapEnvironmentException {
         rethrow;
       } on FapBuildException catch (e) {
         logger.error(e.reported);
         results.add(
-          FapBuildResult(success: false, app: item, error: '$e', failure: e),
+          FapBuildResult(success: false, app: app, error: '$e', failure: e),
         );
         break;
       }
     }
     return results;
   }
+
+  Directory get _appsWorkDir =>
+      Directory(UfbtPaths.join(paths.stateDir.path, 'build'));
+
+  /// Where the plugins embedded in the app called [appid] are put once built,
+  /// for that app to pack.
+  Directory _embeddedPluginsDir(String appid) => Directory(
+    UfbtPaths.join(
+      UfbtPaths.join(_appsWorkDir.path, appid),
+      'assets',
+      'plugins',
+    ),
+  );
 
   static bool _isEmbeddedPlugin(FlipperApplication app) =>
       app.apptype == FlipperAppType.plugin && app.falEmbedded;
@@ -195,7 +210,7 @@ class FapBuilder {
     final libDir = _component('lib.dir');
 
     _currentAppDir = app.appDir.absolute.path;
-    final appsWorkDir = Directory(UfbtPaths.join(paths.stateDir.path, 'build'));
+    final appsWorkDir = _appsWorkDir;
     final workDir = Directory(UfbtPaths.join(appsWorkDir.path, app.appid))
       ..createSync(recursive: true);
 
@@ -356,12 +371,7 @@ class FapBuilder {
     final artifactName = fap.uri.pathSegments.last;
     if (_isEmbeddedPlugin(app)) {
       for (final parent in app.requires) {
-        final dir = Directory(
-          UfbtPaths.join(
-            UfbtPaths.join(appsWorkDir.path, parent),
-            'assets${Platform.pathSeparator}plugins',
-          ),
-        )..createSync(recursive: true);
+        final dir = _embeddedPluginsDir(parent)..createSync(recursive: true);
         final embedded = UfbtPaths.join(dir.path, artifactName);
         logger.build('EMBED', embedded);
         fap.copySync(embedded);

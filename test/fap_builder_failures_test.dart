@@ -1,8 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartufbt/dartufbt.dart';
 import 'package:test/test.dart';
+
+import 'fake_toolchain.dart';
 
 /// What a failed build hands its caller: a result carrying the whole failure,
 /// logged, when the app is at fault, and an environment failure thrown on,
@@ -57,78 +58,12 @@ void main() {
     });
   });
 
-  // An SDK with nothing in it but what the builder reads before it compiles,
-  // and a gcc that fails: compiled from Dart, because the builder looks for
-  // `arm-none-eabi-gcc.exe` on Windows and a script would not be one. It
-  // reads what to do from a `mode` file beside it: the builder passes it this
-  // process's environment, and a test has no way to add a variable to that.
   group('with a gcc that fails', () {
-    late String fakeGcc;
+    late FakeToolchain toolchain;
 
-    setUpAll(() async {
-      final dir = Directory.systemTemp.createTempSync('fake_gcc');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final source = File(UfbtPaths.join(dir.path, 'fake_gcc.dart'))
-        ..writeAsStringSync(r'''
-import 'dart:io';
+    setUpAll(() async => toolchain = await FakeToolchain.compile());
 
-void main() {
-  final bin = File(Platform.resolvedExecutable).parent.path;
-  final mode = File('$bin${Platform.pathSeparator}mode').readAsStringSync();
-  if (mode == 'talk') {
-    stderr.writeln("hello.c:1:1: error: unknown type name 'NfcListener'");
-  }
-  exitCode = 1;
-}
-''');
-      fakeGcc = UfbtPaths.join(
-        dir.path,
-        'gcc${Platform.isWindows ? '.exe' : ''}',
-      );
-      final compiled = await Process.run(Platform.resolvedExecutable, [
-        'compile',
-        'exe',
-        source.path,
-        '-o',
-        fakeGcc,
-      ]);
-      expect(compiled.exitCode, 0, reason: '${compiled.stderr}');
-    });
-
-    /// Deploys the SDK and the toolchain into [home], with gcc in [mode].
-    void deploy(String mode) {
-      final sdk = UfbtPaths.join(home.path, 'current');
-      final headers = Directory(UfbtPaths.join(sdk, 'sdk_headers'))
-        ..createSync(recursive: true);
-      Directory(UfbtPaths.join(sdk, 'lib')).createSync();
-      File(UfbtPaths.join(sdk, 'components.json')).writeAsStringSync(
-        jsonEncode({
-          'components': {'sdk_headers.dir': 'sdk_headers', 'lib.dir': 'lib'},
-        }),
-      );
-      File(UfbtPaths.join(headers.path, 'sdk.opts')).writeAsStringSync(
-        jsonEncode({
-          'app_ep_subst': '@APP_EP@',
-          'sdk_path_subst': '@SDK@',
-          'map_file_subst': '@MAP@',
-          'hardware': '7',
-          'sdk_symbols': '@SDK@/api_symbols.csv',
-        }),
-      );
-      File(
-        UfbtPaths.join(headers.path, 'api_symbols.csv'),
-      ).writeAsStringSync('entry,status,name,type,params\nVersion,+,1.0,,\n');
-
-      final bin = Directory(
-        UfbtPaths.join(
-          UfbtPaths(home: home.path).toolchainRoots.first.path,
-          'bin',
-        ),
-      )..createSync(recursive: true);
-      final binary = 'arm-none-eabi-gcc${Platform.isWindows ? '.exe' : ''}';
-      File(fakeGcc).copySync(UfbtPaths.join(bin.path, binary));
-      File(UfbtPaths.join(bin.path, 'mode')).writeAsStringSync(mode);
-    }
+    void deploy(String mode) => toolchain.deploy(home, mode);
 
     test(
       'buildAll returns the failure whole when gcc rejects the source',
