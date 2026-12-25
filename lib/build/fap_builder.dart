@@ -154,18 +154,19 @@ class FapBuilder {
     return _buildInOrder([...embedded, app], out, apps);
   }
 
-  /// Builds [ordered], which has the plugins embedded in an app before that
-  /// app, and stops at the first that fails.
+  /// Builds [ordered], which has the embedded plugins before the apps they
+  /// belong to, and stops at the first that fails.
   Future<List<FapBuildResult>> _buildInOrder(
     List<FlipperApplication> ordered,
     Directory outputDir,
     List<FlipperApplication> manifest,
   ) async {
-    // All that is in it gets packed, and a plugin that was renamed or removed
-    // since the last build would still be there.
+    // An app packs all that is in this folder, and a plugin that was renamed or
+    // removed since the last build would still be there. Cleared before anything
+    // is built: by the time an app is, its plugins are in there.
     for (final app in ordered) {
-      final plugins = _embeddedPluginsDir(app.appid);
-      if (plugins.existsSync()) plugins.deleteSync(recursive: true);
+      final assets = _packedAssetsDir(app.appid);
+      if (assets.existsSync()) assets.deleteSync(recursive: true);
     }
 
     final results = <FapBuildResult>[];
@@ -185,18 +186,14 @@ class FapBuilder {
     return results;
   }
 
-  Directory get _appsWorkDir =>
-      Directory(UfbtPaths.join(paths.stateDir.path, 'build'));
+  /// Where the app called [appid] is built. It outlives the build.
+  Directory _workDir(String appid) =>
+      Directory(UfbtPaths.join(paths.stateDir.path, 'build', appid));
 
-  /// Where the plugins embedded in the app called [appid] are put once built,
-  /// for that app to pack.
-  Directory _embeddedPluginsDir(String appid) => Directory(
-    UfbtPaths.join(
-      UfbtPaths.join(_appsWorkDir.path, appid),
-      'assets',
-      'plugins',
-    ),
-  );
+  /// What the app called [appid] packs beside its own file assets: the plugins
+  /// embedded in it, in `plugins`.
+  Directory _packedAssetsDir(String appid) =>
+      Directory(UfbtPaths.join(_workDir(appid).path, 'assets'));
 
   static bool _isEmbeddedPlugin(FlipperApplication app) =>
       app.apptype == FlipperAppType.plugin && app.falEmbedded;
@@ -210,13 +207,9 @@ class FapBuilder {
     final libDir = _component('lib.dir');
 
     _currentAppDir = app.appDir.absolute.path;
-    final appsWorkDir = _appsWorkDir;
-    final workDir = Directory(UfbtPaths.join(appsWorkDir.path, app.appid))
-      ..createSync(recursive: true);
+    final workDir = _workDir(app.appid)..createSync(recursive: true);
 
-    final debugElf = File(
-      UfbtPaths.join(appsWorkDir.path, '${app.appid}_d.elf'),
-    );
+    final debugElf = File('${workDir.path}_d.elf');
 
     final opts = SdkOpts.load(
       headersDir,
@@ -339,7 +332,7 @@ class FapBuilder {
         (plugin) =>
             _isEmbeddedPlugin(plugin) && plugin.requires.contains(app.appid),
       ))
-        Directory(UfbtPaths.join(workDir.path, 'assets')),
+        _packedAssetsDir(app.appid),
     ];
 
     if (assetsDirs.isNotEmpty) {
@@ -371,7 +364,9 @@ class FapBuilder {
     final artifactName = fap.uri.pathSegments.last;
     if (_isEmbeddedPlugin(app)) {
       for (final parent in app.requires) {
-        final dir = _embeddedPluginsDir(parent)..createSync(recursive: true);
+        final dir = Directory(
+          UfbtPaths.join(_packedAssetsDir(parent).path, 'plugins'),
+        )..createSync(recursive: true);
         final embedded = UfbtPaths.join(dir.path, artifactName);
         logger.build('EMBED', embedded);
         fap.copySync(embedded);

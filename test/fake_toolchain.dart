@@ -16,7 +16,8 @@ class FakeToolchain {
 
   final String _tool;
 
-  /// Compiles the tools. For `setUpAll`, which also cleans up after them.
+  /// Compiles the tools. Call it in `setUpAll`: it deletes them after the last
+  /// test.
   static Future<FakeToolchain> compile() async {
     final dir = Directory.systemTemp.createTempSync('fake_toolchain');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -35,13 +36,14 @@ class FakeToolchain {
   }
 
   /// Deploys the SDK and the tools into [home]. In [mode] `talk` they fail with
-  /// a compile error, in `silent` without a word, and in `work` they build: a
-  /// file that holds nothing but the sections added to it.
+  /// a compile error, in `silent` without a word, and in `work` they succeed.
+  /// What they build then is an empty ELF with the bytes of each added section
+  /// after it: it can be searched for text, but has no section to look up.
   void deploy(Directory home, String mode) {
-    final sdk = UfbtPaths.join(home.path, 'current');
+    final paths = UfbtPaths(home: home.path);
+    final sdk = paths.currentSdkDir.path;
     final headers = Directory(UfbtPaths.join(sdk, 'sdk_headers'))
       ..createSync(recursive: true);
-    Directory(UfbtPaths.join(sdk, 'lib')).createSync();
     File(UfbtPaths.join(sdk, 'components.json')).writeAsStringSync(
       jsonEncode({
         'components': {'sdk_headers.dir': 'sdk_headers', 'lib.dir': 'lib'},
@@ -60,10 +62,7 @@ class FakeToolchain {
         .writeAsStringSync('entry,status,name,type,params\nVersion,+,1.0,,\n');
 
     final bin = Directory(
-      UfbtPaths.join(
-        UfbtPaths(home: home.path).toolchainRoots.first.path,
-        'bin',
-      ),
+      UfbtPaths.join(paths.toolchainRoots.first.path, 'bin'),
     )..createSync(recursive: true);
     for (final name in ['gcc', 'objcopy', 'nm']) {
       File(_tool)

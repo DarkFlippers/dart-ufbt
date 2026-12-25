@@ -52,50 +52,76 @@ void main() {
   }
 
   /// The plugins in the built file of the app that [result] is for.
-  List<String> carried(FapBuildResult result) => [
-    for (final match in RegExp(
-      r'plugins/(\w+)\.fal',
-    ).allMatches(latin1.decode(result.fap!.readAsBytesSync())))
-      match[1]!,
-  ];
-
-  for (final (how, appid) in [('with every app', null), ('alone', 'hello')]) {
-    test('an app built $how carries the plugins it has now', () async {
-      manifest({
-        'hello': ['same', 'old_name', 'removed'],
-      });
-      final before = await builder.build(appDir: source, appid: appid);
-      expect(carried(before), ['old_name', 'removed', 'same']);
-
-      manifest({
-        'hello': ['same', 'new_name'],
-      });
-      final after = await builder.build(appDir: source, appid: appid);
-      expect(carried(after), ['new_name', 'same']);
-    });
+  List<String> carried(FapBuildResult result) {
+    expect(
+      result.success,
+      isTrue,
+      reason: '${result.failure?.reported}\n${result.failure?.output}',
+    );
+    return [
+      for (final match in RegExp(
+        r'plugins/(\w+)\.fal',
+      ).allMatches(latin1.decode(result.fap!.readAsBytesSync())))
+        match[1]!,
+    ];
   }
 
-  test('and so does each app of a manifest that has more than one', () async {
-    manifest({
+  for (final (how, appid) in [('buildAll', null), ('buildOne', 'hello')]) {
+    test(
+      'an app built again by $how has only the plugins it has now',
+      () async {
+        manifest({
+          'hello': ['same', 'old_name', 'removed'],
+        });
+        final before = await builder.build(appDir: source, appid: appid);
+        expect(carried(before), ['old_name', 'removed', 'same']);
+
+        manifest({
+          'hello': ['same', 'new_name'],
+        });
+        final after = await builder.build(appDir: source, appid: appid);
+        expect(carried(after), ['new_name', 'same']);
+      },
+    );
+  }
+
+  test('each app of a manifest with two has only its own', () async {
+    Future<Map<String, List<String>>> build(String plugin) async {
+      manifest({
+        'hello': ['hello_$plugin'],
+        'other': ['other_$plugin'],
+      });
+      final results = await builder.buildAll(appDir: source);
+      return {
+        for (final result in results)
+          if (result.app!.isRunnable) result.app!.appid: carried(result),
+      };
+    }
+
+    expect(await build('old'), {
       'hello': ['hello_old'],
       'other': ['other_old'],
     });
-    await builder.buildAll(appDir: source);
-
-    manifest({
+    expect(await build('new'), {
       'hello': ['hello_new'],
       'other': ['other_new'],
     });
-    final results = await builder.buildAll(appDir: source);
-    expect(
-      {
-        for (final result in results)
-          if (result.app!.isRunnable) result.app!.appid: carried(result),
-      },
-      {
-        'hello': ['hello_new'],
-        'other': ['other_new'],
-      },
-    );
+  });
+
+  // Clearing the folder after a build would pass the tests above, and leave
+  // what earlier versions of this package put there.
+  test('a plugin an earlier version of the builder left is left out', () async {
+    manifest({
+      'hello': ['plugin'],
+    });
+    await builder.build(appDir: source);
+    final [plugin] = home
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.parent.path.endsWith('plugins'))
+        .toList();
+    plugin.copySync(UfbtPaths.join(plugin.parent.path, 'left.fal'));
+
+    expect(carried(await builder.build(appDir: source)), ['plugin']);
   });
 }
