@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dartufbt/log/log_event.dart';
@@ -138,10 +139,7 @@ void main() {
     // Sentry QUNLEASHED-2E.
     test('rejects when the file cannot be opened', () async {
       // A directory where the download wants to put its file. The open fails
-      // rather than a write, which is the one consumer-side failure a test
-      // can ask for on every platform this package's CI runs - a full disk is
-      // not arrangeable, so what is left uncovered is a write that fails
-      // after a successful open. Both reach this `catch` the same way.
+      // rather than a write, which has a test of its own below.
       Directory('${base.path}${sep}sdk.zip').createSync();
 
       await expectLater(
@@ -151,10 +149,8 @@ void main() {
         throwsA(isA<FileSystemException>()),
       );
       expect(progress.last.state, UfbtProgressState.failed);
-      // Nothing was read: dart:io waits for the open before it subscribes,
-      // which is what the response needs releasing for. Pinned so that an
-      // SDK which ever opens lazily does not quietly turn this into a
-      // different test.
+      // Nothing was read: the file is opened before the response is listened
+      // to, which is what the response needs releasing for.
       expect(progress.last.current, 0);
     });
 
@@ -202,5 +198,117 @@ void main() {
         expect(File('${base.path}$sep$name.part').existsSync(), isFalse);
       });
     }
+
+    // A full disk is not arrangeable, so the write is made to fail. By then
+    // the response is being read, and the server is still sending.
+    test('rejects and keeps nothing when a write fails part way', () async {
+      final calls = <String>[];
+
+      await expectLater(
+        IOOverrides.runZoned(
+          () => fetcher
+              .fetchFile(url('sdk.zip'), base)
+              .timeout(const Duration(seconds: 10)),
+          createFile: (path) => _WatchedFile(path, calls, writesBeforeFull: 1),
+        ),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.message,
+            'message',
+            _diskFull,
+          ),
+        ),
+      );
+
+      expect(calls, ['closed', 'deleted']);
+      expect(progress.last.state, UfbtProgressState.failed);
+      expect(File('${base.path}${sep}sdk.zip').existsSync(), isFalse);
+    });
+
+    // Windows does not delete a file that is still open, so there a delete
+    // that comes first leaves the partial file. It did, now and then: the
+    // close was started and not waited for, and a busy disk was enough for
+    // the delete to overtake it. The order is asserted rather than the file
+    // being gone, because elsewhere an open file can be deleted.
+    test('deletes the partial file only after it is closed', () async {
+      final calls = <String>[];
+
+      await expectLater(
+        IOOverrides.runZoned(
+          () => fetcher
+              .fetchFile(url('sdk-$truncatedMarker.zip'), base)
+              .timeout(const Duration(seconds: 10)),
+          createFile: (path) => _WatchedFile(path, calls),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+
+      expect(calls, ['closed', 'deleted']);
+    });
   });
+}
+
+const String _diskFull = 'No space left on device';
+
+/// A real file that takes a while to close, notes in [calls] when it has been
+/// closed and when it is deleted, and fails the write that comes after
+/// [writesBeforeFull] others.
+class _WatchedFile implements File {
+  _WatchedFile(this.path, this.calls, {this.writesBeforeFull})
+    // Outside the zone that makes every `File` one of these.
+    : _file = Zone.root.run(() => File(path));
+
+  @override
+  final String path;
+  final List<String> calls;
+  final int? writesBeforeFull;
+  final File _file;
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async =>
+      _WatchedHandle(await _file.open(mode: mode), calls, writesBeforeFull);
+
+  @override
+  bool existsSync() => _file.existsSync();
+
+  @override
+  void deleteSync({bool recursive = false}) {
+    calls.add('deleted');
+    _file.deleteSync(recursive: recursive);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _WatchedHandle implements RandomAccessFile {
+  _WatchedHandle(this._handle, this.calls, this.writesBeforeFull);
+
+  final RandomAccessFile _handle;
+  final List<String> calls;
+  final int? writesBeforeFull;
+  int _writes = 0;
+
+  @override
+  Future<RandomAccessFile> writeFrom(
+    List<int> buffer, [
+    int start = 0,
+    int? end,
+  ]) async {
+    if (_writes++ == writesBeforeFull) {
+      throw const FileSystemException(_diskFull);
+    }
+    await _handle.writeFrom(buffer, start, end);
+    return this;
+  }
+
+  @override
+  Future<void> close() async {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _handle.close();
+    calls.add('closed');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
