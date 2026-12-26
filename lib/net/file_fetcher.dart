@@ -14,13 +14,35 @@ class UfbtHttpException implements Exception {
 }
 
 class UfbtFileFetcher {
-  UfbtFileFetcher({required this.logger, HttpClient? client})
-    : _client = client ?? HttpClient();
+  /// [url] is the root every URL in this package is written against - the
+  /// host that serves the directory, the builds and the toolchain. An
+  /// empty argument means the fetcher parses [defaultRootUrl] itself; a
+  /// caller whose network reaches the same content by another host - a
+  /// mirror - passes that root instead, and every URL written against the
+  /// default then goes to it, see [_rooted].
+  UfbtFileFetcher({required this.logger, String url = '', HttpClient? client})
+    : _client = client ?? HttpClient(),
+      _root = url.isEmpty ? Uri.parse(defaultRootUrl) : Uri.parse(url);
 
   static const String userAgent = 'uFBT SDKLoader/0.2';
 
+  /// The root every URL in this package is written against: the host that
+  /// serves the directory, the builds and the toolchain.
+  ///
+  /// An empty `url` argument makes the fetcher parse this itself. The
+  /// loaders' constants - [UpdateChannelSdkLoader.officialIndexUrl],
+  /// [BranchSdkLoader.updateServerBranchRoot],
+  /// [UfbtToolchainDeployer.urlRoot] - are written against it, and so are
+  /// the absolute URLs directory.json carries, because a mirror serves the
+  /// same document by a different path and its entries name the default
+  /// host whichever host answered the index.
+  static const String defaultRootUrl = 'https://update.flipperzero.one';
+
   final UfbtLogger logger;
   final HttpClient _client;
+  final Uri _root;
+
+  static final String _defaultHost = Uri.parse(defaultRootUrl).host;
 
   void close() => _client.close(force: true);
 
@@ -144,7 +166,7 @@ class UfbtFileFetcher {
   }
 
   Future<HttpClientResponse> _open(String url) async {
-    final request = await _client.getUrl(Uri.parse(url));
+    final request = await _client.getUrl(_rooted(Uri.parse(url)));
     request.headers.set(HttpHeaders.userAgentHeader, userAgent);
     final response = await request.close();
     if (response.statusCode != HttpStatus.ok) {
@@ -153,6 +175,30 @@ class UfbtFileFetcher {
     }
     return response;
   }
+
+  /// [uri] carrying the authority this fetcher was given, when [uri] is on
+  /// the package's default host; [uri] itself on any other host.
+  ///
+  /// The swap is what lets one constructor argument route every fetch the
+  /// package makes: the loaders build their URLs against the default host -
+  /// and directory.json's own entries name it too, whichever host answered
+  /// the index - so a mirror passed in as the root receives all of them. A
+  /// URL on a host this fetcher was not given - a [UrlSdkLoader]'s, say -
+  /// is not the package's to reroute, and is fetched as it stands. The
+  /// authority is replaced whole rather than component by component:
+  /// `Uri.replace` keeps a port the original carried when the replacement
+  /// names none, and a root pointing at a test's loopback server would
+  /// inherit the port the default host never had.
+  Uri _rooted(Uri uri) => uri.host == _defaultHost
+      ? Uri(
+          scheme: _root.scheme,
+          host: _root.host,
+          port: _root.hasPort ? _root.port : null,
+          path: uri.path,
+          query: uri.hasQuery ? uri.query : null,
+          fragment: uri.hasFragment ? uri.fragment : null,
+        )
+      : uri;
 
   static String _fileNameFromUrl(String url) {
     final segments = Uri.parse(url).pathSegments;
