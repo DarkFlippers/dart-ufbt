@@ -76,12 +76,22 @@ void _writeFile(ArchiveFile entry, String path) {
   }
 }
 
-/// Where [name] goes under [targetDir], or null for an entry with a `.` or
-/// `..` part, or no name - skipped rather than unpacked.
+/// Where [name] goes under [targetDir], without its `.` parts. Null for an
+/// entry with a `..` part, or with no name left - skipped, not unpacked.
+///
+/// No part is renamed: a renamed file would break an SDK or a toolchain, and
+/// nothing would say why. A name the system refuses, like `a?b` on Windows,
+/// stops the unpack. But Windows changes some names without an error: it drops
+/// a dot at the end of a name, or a space at the end of the path, and `a:b`
+/// makes an empty `a`.
+///
+/// `'.. '` passes this check, but does not lead out of [targetDir] (measured
+/// on Windows 10): Windows drops it at the end of a path, and reads it as a
+/// plain name elsewhere.
 String? _safeEntryPath(Directory targetDir, String name) {
   final parts = name.split(RegExp(r'[/\\]'));
-  if (parts.any((part) => part == '..' || part == '.')) return null;
-  final clean = parts.where((part) => part.isNotEmpty).toList();
+  if (parts.contains('..')) return null;
+  final clean = parts.where((part) => part.isNotEmpty && part != '.').toList();
   if (clean.isEmpty) return null;
   return [targetDir.path, ...clean].join(Platform.pathSeparator);
 }
