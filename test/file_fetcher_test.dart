@@ -244,6 +244,62 @@ void main() {
       expect(file.calls, ['closed', 'deleted']);
     });
   });
+
+  group('a get callback passed to the fetcher', () {
+    test('sends every URL and its headers through the callback', () async {
+      final urls = <Uri>[];
+      final served = <String>[];
+      final agents = <String?>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        served.add(request.uri.path);
+        agents.add(request.headers.value(HttpHeaders.userAgentHeader));
+        request.response.add(body);
+        await request.response.close();
+      });
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final fetcher = UfbtFileFetcher(
+        logger: logger,
+        get: (uri, {headers = const <String, String>{}}) async {
+          // The package hands over the URL it wrote, untouched; this test's
+          // callback is the one that carries it to a loopback server.
+          urls.add(uri);
+          final request = await client.getUrl(
+            Uri(
+              scheme: 'http',
+              host: server.address.address,
+              port: server.port,
+              path: uri.path,
+            ),
+          );
+          headers.forEach(request.headers.set);
+          return request.close();
+        },
+      );
+      addTearDown(fetcher.close);
+
+      final directory = await fetcher.fetchFile(
+        'https://update.flipperzero.one/firmware/directory.json',
+        base,
+      );
+      expect(directory.readAsBytesSync(), body);
+
+      final index = await fetcher.fetchFile(
+        'https://up.unleashedflip.com/apps/index.json',
+        base,
+      );
+      expect(index.readAsBytesSync(), body);
+
+      expect(urls, <Uri>[
+        Uri.parse('https://update.flipperzero.one/firmware/directory.json'),
+        Uri.parse('https://up.unleashedflip.com/apps/index.json'),
+      ]);
+      expect(served, <String>['/firmware/directory.json', '/apps/index.json']);
+      expect(agents, everyElement(UfbtFileFetcher.userAgent));
+    });
+  });
 }
 
 const _diskFull = FileSystemException(

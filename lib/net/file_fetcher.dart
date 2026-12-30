@@ -13,16 +13,26 @@ class UfbtHttpException implements Exception {
   String toString() => 'HTTP Error $statusCode: $reasonPhrase';
 }
 
+typedef UfbtHttpGetter = Future<HttpClientResponse> Function(
+  Uri uri, {
+  Map<String, String> headers,
+});
+
 class UfbtFileFetcher {
-  UfbtFileFetcher({required this.logger, HttpClient? client})
-    : _client = client ?? HttpClient();
+  UfbtFileFetcher({
+    required this.logger,
+    UfbtHttpGetter? get,
+    HttpClient? client,
+  }) : _get = get,
+       _client = get == null ? (client ?? HttpClient()) : client;
 
   static const String userAgent = 'uFBT SDKLoader/0.2';
 
   final UfbtLogger logger;
-  final HttpClient _client;
+  final UfbtHttpGetter? _get;
+  final HttpClient? _client;
 
-  void close() => _client.close(force: true);
+  void close() => _client?.close(force: true);
 
   Future<String> readAsString(String url) async {
     final response = await _open(url);
@@ -113,14 +123,21 @@ class UfbtFileFetcher {
   }
 
   Future<HttpClientResponse> _open(String url) async {
-    final request = await _client.getUrl(Uri.parse(url));
-    request.headers.set(HttpHeaders.userAgentHeader, userAgent);
-    final response = await request.close();
+    final uri = Uri.parse(url);
+    final response = _get != null
+        ? await _get(uri, headers: {HttpHeaders.userAgentHeader: userAgent})
+        : await _getDirect(uri);
     if (response.statusCode != HttpStatus.ok) {
       await response.drain<void>();
       throw UfbtHttpException(response.statusCode, response.reasonPhrase);
     }
     return response;
+  }
+
+  Future<HttpClientResponse> _getDirect(Uri uri) async {
+    final request = await _client!.getUrl(uri);
+    request.headers.set(HttpHeaders.userAgentHeader, userAgent);
+    return request.close();
   }
 
   static String _fileNameFromUrl(String url) {
