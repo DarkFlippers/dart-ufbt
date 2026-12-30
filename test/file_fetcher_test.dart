@@ -204,74 +204,59 @@ void main() {
     }
   });
 
-  group('a root URL passed to the fetcher', () {
-    /// Binds a server that records the path of every request it answers,
-    /// so a test can say where a fetch actually went rather than only that
-    /// something came back.
-    Future<HttpServer> bindRecorder(List<String> seen) async {
+  group('a get callback passed to the fetcher', () {
+    test('sends every URL and its headers through the callback', () async {
+      final urls = <Uri>[];
+      final served = <String>[];
+      final agents = <String?>[];
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
       server.listen((request) async {
-        seen.add(request.uri.path);
-        request.response
-          ..contentLength = body.length
-          ..add(body);
+        served.add(request.uri.path);
+        agents.add(request.headers.value(HttpHeaders.userAgentHeader));
+        request.response.add(body);
         await request.response.close();
       });
-      addTearDown(() => server.close(force: true));
-      return server;
-    }
-
-    test('sends the package\'s own URLs to the root it was given', () async {
-      final seen = <String>[];
-      final routed = await bindRecorder(seen);
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
       final fetcher = UfbtFileFetcher(
         logger: logger,
-        url: 'http://${routed.address.address}:${routed.port}',
+        get: (uri, {headers = const <String, String>{}}) async {
+          // The package hands over the URL it wrote, untouched; this test's
+          // callback is the one that carries it to a loopback server.
+          urls.add(uri);
+          final request = await client.getUrl(
+            Uri(
+              scheme: 'http',
+              host: server.address.address,
+              port: server.port,
+              path: uri.path,
+            ),
+          );
+          headers.forEach(request.headers.set);
+          return request.close();
+        },
       );
       addTearDown(fetcher.close);
 
-      final file = await fetcher.fetchFile(
-        'https://update.flipperzero.one/builds/toolchain/toolchain.tar.gz',
+      final directory = await fetcher.fetchFile(
+        'https://update.flipperzero.one/firmware/directory.json',
         base,
       );
-      expect(file.readAsBytesSync(), body);
+      expect(directory.readAsBytesSync(), body);
 
       final index = await fetcher.fetchFile(
-        'https://update.flipperzero.one/firmware/directory.json',
+        'https://up.unleashedflip.com/apps/index.json',
         base,
       );
       expect(index.readAsBytesSync(), body);
 
-      // The path survives the swap: the root replaces the authority, not
-      // the route the package wrote.
-      expect(seen, <String>[
-        '/builds/toolchain/toolchain.tar.gz',
-        '/firmware/directory.json',
+      expect(urls, <Uri>[
+        Uri.parse('https://update.flipperzero.one/firmware/directory.json'),
+        Uri.parse('https://up.unleashedflip.com/apps/index.json'),
       ]);
-    });
-
-    test('leaves a URL on another host as it is', () async {
-      final fetcher = UfbtFileFetcher(
-        logger: logger,
-        url: 'https://mirror.invalid',
-      );
-      addTearDown(fetcher.close);
-
-      // A URL on a host the fetcher was not given is fetched as it stands -
-      // here the test's own loopback server, not the given root, which
-      // would never answer for it.
-      final file = await fetcher.fetchFile(url('sdk.zip'), base);
-      expect(file.readAsBytesSync(), body);
-
-      // The package's own default host, by contrast, now goes to the given
-      // root - and `mirror.invalid` resolves nowhere, so the fetch throws
-      // instead of reaching the server the default host would.
-      await expectLater(
-        fetcher.readAsString(
-          'https://update.flipperzero.one/firmware/directory.json',
-        ),
-        throwsA(isA<Exception>()),
-      );
+      expect(served, <String>['/firmware/directory.json', '/apps/index.json']);
+      expect(agents, everyElement(UfbtFileFetcher.userAgent));
     });
   });
 }
